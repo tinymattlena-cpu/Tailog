@@ -61,12 +61,12 @@ git clone https://github.com/tinymattlena-cpu/tailog.git "$HOME\Tailog"; cd "$HO
 
 打开 `http://localhost:3000` 后，点击顶部菜单 **「模型与 API」**，选一种识别方式：
 
-### 推荐新手：填一个免费云端视觉 API（不吃显卡，轻薄本也能秒跑）
+### 推荐新手：填一个免费云端视觉 API
 1. 在「主流云端视觉 API 预设」中点击 **智谱开放平台（BigModel）**（提供免费视觉模型 `glm-4v-flash` / `glm-4.6v-flash`；也支持 OpenAI、通义千问、Gemini、硅基流动、OpenRouter、DeepSeek、Claude）；
-2. 前往对应平台注册并复制一个 API Key 粘贴进去（只保存在你自己电脑本地，绝不上传）；
+2. 前往对应平台注册并复制一个 API Key 粘贴进去；
 3. 点击 **「保存配置」** → 点击 **「立即检查 API 与本地模型完整性」**，看到绿色通过就可以切到 **「批量导入」** 开始选照片文件夹识别了！
 
-### 进阶选项：纯离线本地模型（完全免联网、零 API 费用，需独立显卡或 Mac M 系列芯片）
+### 进阶选项：纯离线本地模型（免联网，需独立显卡或 Mac M 系列芯片）
 1. 前往 [https://ollama.com/download](https://ollama.com/download) 安装 Ollama；
 2. 终端运行 `ollama pull qwen2.5vl:7b`（或 `qwen3-vl:8b`）；
 3. 在网页「模型与 API」选择 **Ollama (本机 11434)** 并保存即可纯离线使用。
@@ -75,7 +75,7 @@ git clone https://github.com/tinymattlena-cpu/tailog.git "$HOME\Tailog"; cd "$HO
 
 ## 核心功能一览
 
-- **多品牌 RAW 原片直读与完整 EXIF 器材提取**：支持富士 `.RAF`、佳能 `.CR2/.CR3`、尼康 `.NEF`、索尼 `.ARW`、松下 `.RW2`、奥林巴斯 `.ORF`、`.DNG`、`.PEF` 及 `.JPG/.PNG/.WEBP`，自动读出机身、镜头、焦距、光圈、快门与 ISO，**全程只读，绝不改动原照片**。
+- **多品牌 RAW 原片直读与完整 EXIF 器材提取**：支持富士 `.RAF`、佳能 `.CR2/.CR3`、尼康 `.NEF`、索尼 `.ARW`、松下 `.RW2`、奥林巴斯 `.ORF`、`.DNG`、`.PEF` 及 `.JPG/.PNG/.WEBP`，自动读出机身、镜头、焦距、光圈、快门与 ISO。
 - **63 万+ 全球民航机队与机龄双库**：内置 `tar1090-db` + `ADSBexchange` 本地双库（每日自动增量更新）与 Planespotters / ADSBdb / HexDB 多源校验；支持防猜号「宁缺毋滥」约束与同航司同廓形防误纠错。
 - **连拍优选与高效归档**：同目录连拍自动去重并优选最清晰帧；支持「无需复核 / 待复核 / 未识别」分区管理、多选批量删除/重校、详情页点击日期看当日全部照片、点击原始路径在资源管理器直达原片，以及 CSV / 重命名脚本导出。
 - **隐私优先，默认纯本地运行**：不需要注册账号，数据默认存在本机浏览器中。
