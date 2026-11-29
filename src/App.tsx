@@ -3164,7 +3164,6 @@ export default function App() {
                 engines?: string;
                 operatorIcao?: string;
                 visualCorresponds?: boolean;
-                conflictDetected?: boolean;
                 conflictType?: 'family-mismatch' | 'historical-reuse';
                 conflictDetail?: string;
                 resolutionTrace?: string;
