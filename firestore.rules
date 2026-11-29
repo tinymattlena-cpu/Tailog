@@ -1,0 +1,248 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidConfidence(val) {
+      return val is string && (val == 'high' || val == 'medium' || val == 'low');
+    }
+
+    function isValidRecordStatus(val) {
+      return val is string && val.size() <= 16 && (val == 'test' || val == 'archived');
+    }
+
+    function isValidBurstFileNames(list) {
+      return list is list &&
+        list.size() <= 50 &&
+        (list.size() == 0 || (list[0] is string && list[0].size() <= 260));
+    }
+
+    function isValidAircraftPhoto(data, docId) {
+      return data.keys().hasAll([
+        'id',
+        'ownerUid',
+        'registration',
+        'aircraftModel',
+        'aircraftFamily',
+        'icaoTypeCode',
+        'manufacturer',
+        'airline',
+        'livery',
+        'confidence',
+        'recognitionNotes',
+        'airportTag',
+        'verified',
+        'capturedAt',
+        'capturedDate',
+        'fileName',
+        'fileFormat',
+        'fileSizeBytes',
+        'cameraMake',
+        'cameraModel',
+        'lensModel',
+        'focalLength',
+        'aperture',
+        'shutterSpeed',
+        'iso',
+        'thumbnailDataUrl',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'ownerUid',
+        'registration',
+        'aircraftModel',
+        'aircraftFamily',
+        'icaoTypeCode',
+        'manufacturer',
+        'airline',
+        'livery',
+        'confidence',
+        'recognitionNotes',
+        'airportTag',
+        'verified',
+        'recordStatus',
+        'builtDate',
+        'firstFlightDate',
+        'aircraftAgeText',
+        'msn',
+        'lineNumber',
+        'icaoHex',
+        'engines',
+        'operatorIcao',
+        'sourceRelativePath',
+        'burstCount',
+        'burstFileNames',
+        'sharpnessScore',
+        'capturedAt',
+        'capturedDate',
+        'fileName',
+        'fileFormat',
+        'fileSizeBytes',
+        'cameraMake',
+        'cameraModel',
+        'lensModel',
+        'focalLength',
+        'aperture',
+        'shutterSpeed',
+        'iso',
+        'thumbnailDataUrl',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      data.id == docId &&
+      isValidId(data.ownerUid) &&
+      data.ownerUid == request.auth.uid &&
+      data.registration is string && data.registration.size() >= 1 && data.registration.size() <= 32 &&
+      data.aircraftModel is string && data.aircraftModel.size() <= 120 &&
+      data.aircraftFamily is string && data.aircraftFamily.size() <= 64 &&
+      data.icaoTypeCode is string && data.icaoTypeCode.size() <= 16 &&
+      data.manufacturer is string && data.manufacturer.size() <= 64 &&
+      data.airline is string && data.airline.size() <= 100 &&
+      data.livery is string && data.livery.size() <= 120 &&
+      isValidConfidence(data.confidence) &&
+      data.recognitionNotes is string && data.recognitionNotes.size() <= 500 &&
+      data.airportTag is string && data.airportTag.size() <= 80 &&
+      data.verified is bool &&
+      (!('recordStatus' in data) || isValidRecordStatus(data.recordStatus)) &&
+      (!('builtDate' in data) || (data.builtDate is string && data.builtDate.size() <= 32)) &&
+      (!('firstFlightDate' in data) || (data.firstFlightDate is string && data.firstFlightDate.size() <= 32)) &&
+      (!('aircraftAgeText' in data) || (data.aircraftAgeText is string && data.aircraftAgeText.size() <= 40)) &&
+      (!('msn' in data) || (data.msn is string && data.msn.size() <= 40)) &&
+      (!('lineNumber' in data) || (data.lineNumber is string && data.lineNumber.size() <= 32)) &&
+      (!('icaoHex' in data) || (data.icaoHex is string && data.icaoHex.size() <= 16)) &&
+      (!('engines' in data) || (data.engines is string && data.engines.size() <= 120)) &&
+      (!('operatorIcao' in data) || (data.operatorIcao is string && data.operatorIcao.size() <= 16)) &&
+      (!('sourceRelativePath' in data) || (data.sourceRelativePath is string && data.sourceRelativePath.size() <= 512)) &&
+      (!('burstCount' in data) || (data.burstCount is number && data.burstCount >= 1 && data.burstCount <= 200)) &&
+      (!('burstFileNames' in data) || isValidBurstFileNames(data.burstFileNames)) &&
+      (!('sharpnessScore' in data) || (data.sharpnessScore is number && data.sharpnessScore >= 0 && data.sharpnessScore <= 100000)) &&
+      data.capturedAt is string && data.capturedAt.size() >= 10 && data.capturedAt.size() <= 40 &&
+      data.capturedDate is string && data.capturedDate.size() >= 10 && data.capturedDate.size() <= 16 &&
+      data.capturedDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 255 &&
+      data.fileFormat is string && data.fileFormat.size() >= 1 && data.fileFormat.size() <= 16 &&
+      data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 500000000 &&
+      data.cameraMake is string && data.cameraMake.size() <= 80 &&
+      data.cameraModel is string && data.cameraModel.size() <= 100 &&
+      data.lensModel is string && data.lensModel.size() <= 120 &&
+      data.focalLength is string && data.focalLength.size() <= 32 &&
+      data.aperture is string && data.aperture.size() <= 24 &&
+      data.shutterSpeed is string && data.shutterSpeed.size() <= 32 &&
+      data.iso is string && data.iso.size() <= 24 &&
+      data.thumbnailDataUrl is string && data.thumbnailDataUrl.size() <= 220000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /photos/{photoId} {
+      allow get: if isSignedIn() && isValidId(photoId) && existing().ownerUid == request.auth.uid;
+
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(photoId) &&
+        isValidAircraftPhoto(incoming(), photoId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(photoId) &&
+        isValidAircraftPhoto(incoming(), photoId) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action 1: Manual metadata review & registry lookup enrichment by owner
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'registration',
+            'aircraftModel',
+            'aircraftFamily',
+            'icaoTypeCode',
+            'manufacturer',
+            'airline',
+            'livery',
+            'airportTag',
+            'verified',
+            'recordStatus',
+            'builtDate',
+            'firstFlightDate',
+            'aircraftAgeText',
+            'msn',
+            'lineNumber',
+            'icaoHex',
+            'engines',
+            'operatorIcao',
+            'capturedAt',
+            'capturedDate',
+            'updatedAt'
+          ]) ||
+          // Action 2: Re-run AI visual recognition update by owner
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'registration',
+            'aircraftModel',
+            'aircraftFamily',
+            'icaoTypeCode',
+            'manufacturer',
+            'airline',
+            'livery',
+            'confidence',
+            'recognitionNotes',
+            'builtDate',
+            'firstFlightDate',
+            'aircraftAgeText',
+            'msn',
+            'lineNumber',
+            'icaoHex',
+            'engines',
+            'operatorIcao',
+            'verified',
+            'updatedAt'
+          ]) ||
+          // Action 3: Toggle test / archived lifecycle status by owner
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'recordStatus',
+            'updatedAt'
+          ]) ||
+          // Action 4: Append consecutive same-aircraft burst shots within short window
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'burstCount',
+            'burstFileNames',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(photoId) &&
+        existing().ownerUid == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,1214 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Archive,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  Download,
+  FileCode2,
+  Flag,
+  FlaskConical,
+  FolderArchive,
+  FolderOpen,
+  Plane,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Terminal,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  computeAircraftAgeLabel,
+  doesPhotoNeedReview,
+  getFleetConflictInfo,
+  isRawFormat,
+  isUnrecognizedPhoto,
+  type AircraftPhoto,
+  type GalleryFilters,
+  type RecordStatus,
+} from '../types/aviation';
+
+interface GalleryViewProps {
+  photos: AircraftPhoto[];
+  filteredPhotos: AircraftPhoto[];
+  loading: boolean;
+  filters: GalleryFilters;
+  airlines: string[];
+  families: string[];
+  registrationCounts: Map<string, number>;
+  isSignedIn: boolean;
+  onUpdateFilters: (patch: Partial<GalleryFilters>) => void;
+  onResetFilters: () => void;
+  onSelectPhoto: (photo: AircraftPhoto) => void;
+  onGoImport: () => void;
+  onExportCsv: () => void;
+  onExportAllCsv: () => void;
+  onExportRenameScript: (platform: 'windows' | 'unix') => void;
+  onExportJsonBackup: () => void;
+  onImportJsonBackup: (file: File) => void;
+  onBulkSetRecordStatus: (photoIds: string[], nextStatus: RecordStatus) => Promise<void>;
+  onBulkDeletePhotos: (photoIds: string[]) => Promise<void>;
+  onBulkReverifyPhotos: (photoIds: string[]) => Promise<void>;
+  onBulkMarkVerified: (photoIds: string[]) => Promise<void>;
+  onBulkMoveToReview: (photoIds: string[]) => Promise<void>;
+  onClearAllTestRecords: () => Promise<void>;
+  onRevealPath?: (photo: AircraftPhoto) => void;
+}
+
+const QUICK_TABS: Array<{ id: GalleryFilters['quickFilter']; label: string }> = [
+  { id: 'all', label: '全部状态' },
+  { id: 'ready', label: '无需复核' },
+  { id: 'review', label: '待复核' },
+  { id: 'raw', label: 'RAW 原片' },
+  { id: 'jpg', label: 'JPG / 其他' },
+];
+
+const GALLERY_PAGE_SIZE = 60;
+
+export function GalleryView({
+  photos,
+  filteredPhotos,
+  loading,
+  filters,
+  airlines,
+  families,
+  registrationCounts,
+  isSignedIn,
+  onUpdateFilters,
+  onResetFilters,
+  onSelectPhoto,
+  onGoImport,
+  onExportCsv,
+  onExportAllCsv,
+  onExportRenameScript,
+  onExportJsonBackup,
+  onImportJsonBackup,
+  onBulkSetRecordStatus,
+  onBulkDeletePhotos,
+  onBulkReverifyPhotos,
+  onBulkMarkVerified,
+  onBulkMoveToReview,
+  onClearAllTestRecords,
+  onRevealPath,
+}: GalleryViewProps) {
+  const [visibleLimit, setVisibleLimit] = useState(GALLERY_PAGE_SIZE);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmClearTests, setConfirmClearTests] = useState(false);
+  const [confirmClearUnrecognized, setConfirmClearUnrecognized] = useState(false);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const lastClickedIndexRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setVisibleLimit(GALLERY_PAGE_SIZE);
+    setConfirmClearTests(false);
+    setConfirmClearUnrecognized(false);
+    setConfirmBulkDelete(false);
+    setSelectedIds([]);
+    lastClickedIndexRef.current = null;
+  }, [filters]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [exportMenuOpen]);
+
+  const handleBackupChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      onImportJsonBackup(file);
+      e.target.value = '';
+    }
+  };
+
+  const displayedPhotos = filteredPhotos.slice(0, visibleLimit);
+
+  useEffect(() => {
+    const visibleSet = new Set(filteredPhotos.map((p) => p.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => visibleSet.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [filteredPhotos]);
+
+  const selectedIdSet = new Set(selectedIds);
+  const allPageSelected =
+    displayedPhotos.length > 0 && displayedPhotos.every((p) => selectedIdSet.has(p.id));
+  const allFilteredSelected =
+    filteredPhotos.length > 0 && filteredPhotos.every((p) => selectedIdSet.has(p.id));
+
+  const testPhotos = photos.filter((p) => p.recordStatus !== 'archived');
+  const archivedPhotos = photos.filter((p) => p.recordStatus === 'archived');
+  const reviewPhotos = photos.filter((p) => doesPhotoNeedReview(p));
+  const readyPhotos = photos.filter((p) => !doesPhotoNeedReview(p));
+  const unrecognizedPhotos = photos.filter((p) => isUnrecognizedPhoto(p));
+  const conflictPhotos = filteredPhotos.filter((p) => getFleetConflictInfo(p).hasConflict);
+
+  const hasActiveFilter =
+    Boolean(filters.search.trim()) ||
+    Boolean(filters.date) ||
+    filters.quickFilter !== 'all' ||
+    filters.airline !== 'all' ||
+    filters.family !== 'all';
+
+  const uniqueRegsCount = new Set(
+    filteredPhotos.map((p) => p.registration).filter((r) => r && r !== '未识别')
+  ).size;
+
+  const handleToggleSelectCard = (photoId: string, cardIndex: number, shiftKey: boolean) => {
+    setConfirmBulkDelete(false);
+    setSelectedIds((prev) => {
+      const nextSet = new Set(prev);
+      if (shiftKey && lastClickedIndexRef.current !== null && displayedPhotos.length > 0) {
+        const start = Math.max(0, Math.min(lastClickedIndexRef.current, cardIndex));
+        const end = Math.min(displayedPhotos.length - 1, Math.max(lastClickedIndexRef.current, cardIndex));
+        const shouldSelect = !nextSet.has(photoId);
+        for (let i = start; i <= end; i += 1) {
+          if (shouldSelect) nextSet.add(displayedPhotos[i].id);
+          else nextSet.delete(displayedPhotos[i].id);
+        }
+      } else {
+        if (nextSet.has(photoId)) nextSet.delete(photoId);
+        else nextSet.add(photoId);
+      }
+      return Array.from(nextSet);
+    });
+    lastClickedIndexRef.current = cardIndex;
+  };
+
+  const handleToggleSelectPage = () => {
+    setConfirmBulkDelete(false);
+    if (displayedPhotos.length === 0) return;
+    if (allPageSelected) {
+      const pageSet = new Set(displayedPhotos.map((p) => p.id));
+      setSelectedIds((prev) => prev.filter((id) => !pageSet.has(id)));
+    } else {
+      const merged = new Set(selectedIds);
+      for (const p of displayedPhotos) merged.add(p.id);
+      setSelectedIds(Array.from(merged));
+    }
+  };
+
+  const handleSelectAllFiltered = () => {
+    setConfirmBulkDelete(false);
+    if (allFilteredSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredPhotos.map((p) => p.id));
+    }
+  };
+
+  const handleBulkStatus = async (ids: string[], nextStatus: RecordStatus) => {
+    if (ids.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await onBulkSetRecordStatus(ids, nextStatus);
+      setSelectedIds([]);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleConfirmBulkDelete = async (ids: string[]) => {
+    if (ids.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await onBulkDeletePhotos(ids);
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+      setConfirmClearUnrecognized(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleConfirmClearTests = async () => {
+    if (bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await onClearAllTestRecords();
+      setConfirmClearTests(false);
+      setSelectedIds([]);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkReverify = async (ids: string[]) => {
+    if (ids.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await onBulkReverifyPhotos(ids);
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkVerifySelected = async (ids: string[]) => {
+    if (ids.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await onBulkMarkVerified(ids);
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkMoveToReviewSelected = async (ids: string[]) => {
+    if (ids.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await onBulkMoveToReview(ids);
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  return (
+    <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8 space-y-6">
+      {/* Page Title & Primary Action */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#09090B]">
+            {filters.scope === 'test'
+              ? '测试记录（未归档）'
+              : filters.scope === 'archived'
+                ? '航拍图库正式归档'
+                : filters.scope === 'ready'
+                  ? '无需复核航拍记录'
+                  : filters.scope === 'review'
+                    ? '待复核航拍记录'
+                    : filters.scope === 'unrecognized'
+                      ? '未识别航拍记录'
+                      : '全部航拍记录'}
+          </h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-[#71717A]">
+            <span className="font-mono tabular-nums text-[#16A34A] font-medium">
+              无需复核 {readyPhotos.length} 张
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-[#D97706] font-medium">
+              待复核 {reviewPhotos.length} 张
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              测试 {testPhotos.length} / 正式 {archivedPhotos.length}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-[#DC2626] font-medium">
+              未识别 {unrecognizedPhotos.length} 张
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums">
+              当前视图 {uniqueRegsCount} 架独立注册号
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{isSignedIn ? '云端账号实时同步' : '本机浏览器持久保存'}</span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="relative" ref={exportMenuRef}>
+            <button
+              type="button"
+              onClick={() => setExportMenuOpen((prev) => !prev)}
+              aria-expanded={exportMenuOpen}
+              className="px-3.5 py-2 text-sm font-medium text-[#52525B] bg-white border border-[#E4E4E7] hover:bg-[#F4F4F5] hover:text-[#09090B] rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>导出与备份</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#71717A]" />
+            </button>
+
+            {exportMenuOpen && (
+              <div className="absolute right-0 top-11 w-64 bg-white border border-[#E4E4E7] rounded-xl shadow-lg py-1.5 z-40 text-xs">
+                <button
+                  type="button"
+                  disabled={filteredPhotos.length === 0}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportCsv();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40 flex items-center justify-between gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <span className="flex items-center gap-2">
+                    <Download className="w-3.5 h-3.5 text-[#2563EB]" />
+                    <span>导出当前筛选台账 (CSV)</span>
+                  </span>
+                  <span className="font-mono text-[#71717A] tabular-nums">{filteredPhotos.length}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={photos.length === 0}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportAllCsv();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40 flex items-center justify-between gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <span className="flex items-center gap-2">
+                    <Download className="w-3.5 h-3.5 text-[#52525B]" />
+                    <span>导出全部记录台账 (CSV)</span>
+                  </span>
+                  <span className="font-mono text-[#71717A] tabular-nums">{photos.length}</span>
+                </button>
+
+                <div className="my-1 border-t border-[#F4F4F5]" />
+
+                <button
+                  type="button"
+                  disabled={photos.length === 0}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportRenameScript('windows');
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <FileCode2 className="w-3.5 h-3.5 text-[#52525B]" />
+                  <span>Windows 硬盘重命名脚本 (.bat)</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={photos.length === 0}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportRenameScript('unix');
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-[#52525B]" />
+                  <span>macOS / Linux 重命名脚本 (.sh)</span>
+                </button>
+
+                <div className="my-1 border-t border-[#F4F4F5]" />
+
+                <button
+                  type="button"
+                  disabled={photos.length === 0}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportJsonBackup();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-[#09090B] hover:bg-[#F4F4F5] disabled:opacity-40 flex items-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <FolderArchive className="w-3.5 h-3.5 text-[#52525B]" />
+                  <span>导出全量 JSON 备份</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    backupInputRef.current?.click();
+                  }}
+                  className="w-full px-3.5 py-2 text-left text-[#09090B] hover:bg-[#F4F4F5] flex items-center gap-2 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#52525B]" />
+                  <span>从 JSON 备份恢复...</span>
+                </button>
+              </div>
+            )}
+
+            <input
+              ref={backupInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleBackupChange}
+              className="hidden"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={onGoImport}
+            className="px-4 py-2 text-sm font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>导入识别</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Scope Switch & Batch Test Status Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="记录状态分类"
+          className="inline-flex flex-wrap items-center p-1 bg-[#F4F4F5] rounded-lg self-start"
+        >
+          {(
+            [
+              { id: 'ready', label: `无需复核 (${readyPhotos.length})` },
+              { id: 'review', label: `待复核 (${reviewPhotos.length})` },
+              { id: 'test', label: `测试记录 (${testPhotos.length})` },
+              { id: 'archived', label: `正式归档 (${archivedPhotos.length})` },
+              { id: 'unrecognized', label: `未识别 (${unrecognizedPhotos.length})` },
+              { id: 'all', label: `全部 (${photos.length})` },
+            ] as const
+          ).map((tab) => {
+            const active = filters.scope === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={active}
+                type="button"
+                onClick={() => onUpdateFilters({ scope: tab.id })}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer font-mono tabular-nums ${
+                  active
+                    ? tab.id === 'unrecognized'
+                      ? 'bg-white text-[#DC2626] shadow-xs'
+                      : tab.id === 'review'
+                        ? 'bg-white text-[#D97706] shadow-xs'
+                        : tab.id === 'ready'
+                          ? 'bg-white text-[#16A34A] shadow-xs'
+                          : 'bg-white text-[#09090B] shadow-xs'
+                    : tab.id === 'unrecognized' && unrecognizedPhotos.length > 0
+                      ? 'text-[#DC2626] hover:bg-red-50/70'
+                      : tab.id === 'review' && reviewPhotos.length > 0
+                        ? 'text-[#B45309] hover:bg-amber-50/70'
+                        : 'text-[#52525B] hover:text-[#09090B]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {displayedPhotos.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setSelectionMode((prev) => !prev)}
+                className={`px-3 py-1.5 font-medium rounded-lg border transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                  selectionMode
+                    ? 'text-[#2563EB] bg-blue-50 border-blue-200'
+                    : 'text-[#52525B] bg-white border-[#E4E4E7] hover:bg-[#F4F4F5] hover:text-[#09090B]'
+                }`}
+              >
+                <CheckSquare className="w-3.5 h-3.5" />
+                <span>{selectionMode ? '退出多选模式' : '多选模式'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleToggleSelectPage}
+                className="px-3 py-1.5 font-medium text-[#52525B] bg-white border border-[#E4E4E7] hover:bg-[#F4F4F5] hover:text-[#09090B] rounded-lg transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums"
+              >
+                {allPageSelected
+                  ? `取消全选本页 (${displayedPhotos.length})`
+                  : `全选本页 (${displayedPhotos.length})`}
+              </button>
+            </>
+          )}
+
+          {filters.scope === 'ready' && readyPhotos.length > 0 && (
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => {
+                if (selectedIds.length > 0) {
+                  void handleBulkMoveToReviewSelected(selectedIds);
+                } else {
+                  setSelectionMode(true);
+                }
+              }}
+              className="px-3 py-1.5 font-medium text-[#B45309] bg-amber-50 border border-amber-200 hover:bg-amber-100 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer font-mono tabular-nums"
+            >
+              <Flag className="w-3.5 h-3.5" />
+              <span>
+                {selectedIds.length > 0
+                  ? `移入待复核 (${selectedIds.length})`
+                  : '多选移入待复核'}
+              </span>
+            </button>
+          )}
+
+          {conflictPhotos.length > 0 && (
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void handleBulkReverify(conflictPhotos.map((p) => p.id))}
+              title="按最新机队库与航司一致规则重新校准当前视图中的冲突档案（零 AI 配额消耗）"
+              className="px-3 py-1.5 font-medium text-[#2563EB] bg-blue-50 border border-blue-200 hover:bg-blue-100 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer font-mono tabular-nums"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${bulkBusy ? 'animate-spin' : ''}`} />
+              <span>重校冲突 ({conflictPhotos.length})</span>
+            </button>
+          )}
+
+          {filters.scope === 'test' && testPhotos.length > 0 && (
+            <>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() =>
+                  void handleBulkStatus(
+                    testPhotos.map((p) => p.id),
+                    'archived'
+                  )
+                }
+                className="px-3 py-1.5 font-medium text-[#2563EB] bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Archive className="w-3.5 h-3.5" />
+                <span>将测试记录转正归档</span>
+              </button>
+
+              {confirmClearTests ? (
+                <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
+                  <span className="text-[#DC2626] font-medium">
+                    确认清空全部 {testPhotos.length} 条测试记录？
+                  </span>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => void handleConfirmClearTests()}
+                    className="px-2 py-0.5 font-medium text-white bg-[#DC2626] hover:bg-red-700 rounded cursor-pointer"
+                  >
+                    确认清空
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearTests(false)}
+                    className="px-1.5 py-0.5 text-[#52525B] hover:text-[#09090B] cursor-pointer"
+                  >
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setConfirmClearTests(true)}
+                  className="px-3 py-1.5 font-medium text-[#71717A] hover:text-[#DC2626] bg-white border border-[#E4E4E7] hover:border-red-200 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>清空测试记录</span>
+                </button>
+              )}
+            </>
+          )}
+
+          {filters.scope === 'archived' && archivedPhotos.length > 0 && (
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() =>
+                void handleBulkStatus(
+                  archivedPhotos.map((p) => p.id),
+                  'test'
+                )
+              }
+              className="px-3 py-1.5 font-medium text-[#D97706] bg-amber-50 hover:bg-amber-100 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              <span>全部移回测试记录</span>
+            </button>
+          )}
+
+          {filters.scope === 'unrecognized' && unrecognizedPhotos.length > 0 && (
+            confirmClearUnrecognized ? (
+              <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
+                <span className="text-[#DC2626] font-medium">
+                  确认删除全部 {unrecognizedPhotos.length} 张未识别照片？
+                </span>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() =>
+                    void handleConfirmBulkDelete(unrecognizedPhotos.map((p) => p.id))
+                  }
+                  className="px-2 py-0.5 font-medium text-white bg-[#DC2626] hover:bg-red-700 rounded cursor-pointer"
+                >
+                  确认清空
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearUnrecognized(false)}
+                  className="px-1.5 py-0.5 text-[#52525B] hover:text-[#09090B] cursor-pointer"
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setConfirmClearUnrecognized(true)}
+                className="px-3 py-1.5 font-medium text-[#DC2626] bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>一键清空未识别 ({unrecognizedPhotos.length})</span>
+              </button>
+            )
+          )}
+        </div>
+      </div>
+
+      {/* Workspace Filter Toolbar */}
+      <div className="bg-white border border-[#E4E4E7] rounded-xl p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center gap-3">
+        {/* Search Input */}
+        <div className="relative flex-1 min-w-[220px]">
+          <Search className="w-4 h-4 text-[#A1A1AA] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={filters.search}
+            onChange={(e) => onUpdateFilters({ search: e.target.value })}
+            placeholder="搜索注册号（如 B-2006、JA873A）、机型、航司、MSN、机龄、相对路径或文件名..."
+            className="w-full pl-9 pr-8 py-2 text-sm bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg text-[#09090B] placeholder:text-[#A1A1AA] focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB] transition-colors"
+          />
+          {filters.search && (
+            <button
+              type="button"
+              onClick={() => onUpdateFilters({ search: '' })}
+              aria-label="清除搜索"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A1A1AA] hover:text-[#09090B] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Segmented Quick Filter Tabs */}
+        <div
+          role="tablist"
+          aria-label="格式与复核筛选"
+          className="inline-flex items-center p-1 bg-[#F4F4F5] rounded-lg self-start lg:self-auto"
+        >
+          {QUICK_TABS.map((tab) => {
+            const active = filters.quickFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                role="tab"
+                aria-selected={active}
+                type="button"
+                onClick={() => onUpdateFilters({ quickFilter: tab.id })}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  active
+                    ? 'bg-white text-[#09090B] shadow-xs'
+                    : 'text-[#52525B] hover:text-[#09090B]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Dropdown Filters & Sort */}
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="按航司筛选"
+            value={filters.airline}
+            onChange={(e) => onUpdateFilters({ airline: e.target.value })}
+            className="px-3 py-2 text-xs font-medium text-[#52525B] bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB] max-w-[160px] cursor-pointer"
+          >
+            <option value="all">全部航空公司</option>
+            {airlines.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="按机族筛选"
+            value={filters.family}
+            onChange={(e) => onUpdateFilters({ family: e.target.value })}
+            className="px-3 py-2 text-xs font-medium text-[#52525B] bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB] max-w-[150px] cursor-pointer"
+          >
+            <option value="all">全部机族</option>
+            {families.map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="排序方式"
+            value={filters.sortBy}
+            onChange={(e) =>
+              onUpdateFilters({ sortBy: e.target.value as GalleryFilters['sortBy'] })
+            }
+            className="px-3 py-2 text-xs font-medium text-[#52525B] bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB] cursor-pointer"
+          >
+            <option value="captured_desc">拍摄时间：最新优先</option>
+            <option value="captured_asc">拍摄时间：最早优先</option>
+            <option value="registration_asc">注册号：A–Z</option>
+          </select>
+
+          {filters.date && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-blue-50 text-[#2563EB] border border-blue-200 rounded-lg whitespace-nowrap shrink-0">
+              <span>当日：{filters.date}</span>
+              <button
+                type="button"
+                onClick={() => onUpdateFilters({ date: '' })}
+                aria-label={`清除日期筛选 ${filters.date}`}
+                className="text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          )}
+
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="px-2.5 py-2 text-xs font-medium text-[#2563EB] hover:bg-blue-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              重置筛选
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Loading Skeleton Grid */}
+      {loading && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="bg-white border border-[#E4E4E7] rounded-xl overflow-hidden animate-pulse"
+            >
+              <div className="aspect-[4/3] bg-[#F4F4F5]" />
+              <div className="p-4 space-y-2.5">
+                <div className="h-5 w-1/2 bg-[#F4F4F5] rounded" />
+                <div className="h-3.5 w-4/5 bg-[#F4F4F5] rounded" />
+                <div className="h-3 w-3/5 bg-[#F4F4F5] rounded" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Empty State: Zero photos archived yet */}
+      {!loading && photos.length === 0 && (
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-10 sm:p-16 text-center max-w-2xl mx-auto my-8">
+          <div className="w-12 h-12 rounded-xl bg-[#F4F4F5] text-[#2563EB] flex items-center justify-center mx-auto">
+            <Plane className="w-6 h-6" />
+          </div>
+          <h2 className="mt-5 font-display text-xl font-semibold text-[#09090B]">
+            还没有已归档的航拍照片
+          </h2>
+          <p className="mt-2 text-sm text-[#52525B] leading-relaxed max-w-md mx-auto">
+            直接导入整个航拍文件夹或单/多张 RAW / JPG 原片，自动按连拍优选最清晰帧识别，并结合全球机队库校准机型与机龄。
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onGoImport}
+              className="px-5 py-2.5 text-sm font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              前往批量导入
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Empty State: Filter yields 0 results */}
+      {!loading && photos.length > 0 && filteredPhotos.length === 0 && (
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-12 text-center">
+          <SlidersHorizontal className="w-6 h-6 text-[#A1A1AA] mx-auto" />
+          <p className="mt-3 text-sm font-medium text-[#09090B]">
+            {filters.scope === 'archived' && archivedPhotos.length === 0 && testPhotos.length > 0
+              ? `当前暂无正式归档记录（有 ${testPhotos.length} 条记录已标记为测试）`
+              : filters.scope === 'test' && testPhotos.length === 0 && archivedPhotos.length > 0
+                ? '当前没有待处理的测试记录'
+                : filters.scope === 'review' && reviewPhotos.length === 0
+                  ? '太棒了，当前所有航拍照片均无需复核'
+                  : filters.scope === 'ready' && readyPhotos.length === 0
+                    ? '当前暂无无需复核的照片'
+                    : filters.scope === 'unrecognized' && unrecognizedPhotos.length === 0
+                      ? '当前没有未识别的航拍照片'
+                      : '没有符合当前筛选条件的航拍记录'}
+          </p>
+          <div className="mt-4 flex items-center justify-center gap-2.5">
+            {filters.scope === 'archived' && testPhotos.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onUpdateFilters({ scope: 'test' })}
+                className="px-4 py-2 text-xs font-medium text-[#2563EB] bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors cursor-pointer"
+              >
+                查看测试记录 ({testPhotos.length})
+              </button>
+            )}
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="px-4 py-2 text-xs font-medium text-[#52525B] bg-[#F4F4F5] hover:bg-[#E4E4E7] rounded-lg transition-colors cursor-pointer"
+              >
+                清除全部筛选条件
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Batch Multi-Select Action Bar */}
+      {!loading && displayedPhotos.length > 0 && (selectedIds.length > 0 || selectionMode) && (
+        <div className="sticky top-16 z-30 bg-white/95 backdrop-blur-sm border border-[#BFDBFE] shadow-sm rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="font-mono font-semibold text-[#1D4ED8] tabular-nums">
+              已选择 {selectedIds.length} 张
+            </span>
+            <span className="text-[#71717A] hidden sm:inline">
+              提示：点击右上角复选框直接多选，按住 Shift 可连续框选区间
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleSelectPage}
+              className="px-2.5 py-1 font-medium text-[#2563EB] bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
+            >
+              {allPageSelected
+                ? `取消本页 (${displayedPhotos.length})`
+                : `全选当前页 (${displayedPhotos.length})`}
+            </button>
+            {filteredPhotos.length > displayedPhotos.length && (
+              <button
+                type="button"
+                onClick={handleSelectAllFiltered}
+                className="px-2.5 py-1 font-medium text-[#52525B] bg-[#F4F4F5] hover:bg-[#E4E4E7] rounded-md transition-colors cursor-pointer"
+              >
+                {allFilteredSelected
+                  ? `取消全部筛选 (${filteredPhotos.length})`
+                  : `全选当前筛选 (${filteredPhotos.length})`}
+              </button>
+            )}
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedIds([]);
+                  setConfirmBulkDelete(false);
+                }}
+                className="px-2 py-1 text-[#71717A] hover:text-[#09090B] cursor-pointer"
+              >
+                清空已选
+              </button>
+            )}
+          </div>
+
+          {selectedIds.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkReverify(selectedIds)}
+                className="px-3 py-1.5 font-medium text-[#09090B] bg-white border border-[#E4E4E7] hover:bg-[#F4F4F5] disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${bulkBusy ? 'animate-spin' : ''}`} />
+                <span>重校机队库</span>
+              </button>
+
+              {filters.scope !== 'ready' && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void handleBulkVerifySelected(selectedIds)}
+                  className="px-3 py-1.5 font-medium text-[#15803D] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>确认免复核</span>
+                </button>
+              )}
+
+              {filters.scope !== 'review' && filters.scope !== 'unrecognized' && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void handleBulkMoveToReviewSelected(selectedIds)}
+                  className="px-3 py-1.5 font-medium text-[#B45309] bg-amber-50 border border-amber-200 hover:bg-amber-100 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  <span>移入待复核 ({selectedIds.length})</span>
+                </button>
+              )}
+
+              {filters.scope !== 'archived' && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => void handleBulkStatus(selectedIds, 'archived')}
+                  className="px-3 py-1.5 font-medium text-[#2563EB] bg-blue-50 hover:bg-blue-100 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>设为正式归档</span>
+                </button>
+              )}
+
+              {confirmBulkDelete ? (
+                <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
+                  <span className="text-[#DC2626] font-medium">
+                    确认删除选中的 {selectedIds.length} 张照片？
+                  </span>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => void handleConfirmBulkDelete(selectedIds)}
+                    className="px-2.5 py-0.5 font-medium text-white bg-[#DC2626] hover:bg-red-700 rounded cursor-pointer"
+                  >
+                    确认删除
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBulkDelete(false)}
+                    className="px-1.5 py-0.5 text-[#52525B] hover:text-[#09090B] cursor-pointer"
+                  >
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="px-3 py-1.5 font-medium text-white bg-[#DC2626] hover:bg-red-700 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>快速删除已选 ({selectedIds.length})</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Populated Minimalist Bright Gallery Grid */}
+      {!loading && displayedPhotos.length > 0 && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {displayedPhotos.map((photo, cardIndex) => {
+              const regCount = registrationCounts.get(photo.registration) || 1;
+              const conflict = getFleetConflictInfo(photo);
+              const isSelected = selectedIdSet.has(photo.id);
+              const needsReview = doesPhotoNeedReview(photo);
+              const rawFlag = isRawFormat(photo.fileFormat);
+              const ageLabel =
+                photo.aircraftAgeText ||
+                computeAircraftAgeLabel(
+                  photo.builtDate || photo.firstFlightDate,
+                  photo.capturedDate
+                );
+
+              return (
+                <article
+                  key={photo.id}
+                  onClick={(e) => {
+                    if (selectionMode || e.ctrlKey || e.metaKey || e.shiftKey) {
+                      handleToggleSelectCard(photo.id, cardIndex, e.shiftKey);
+                      return;
+                    }
+                    onSelectPhoto(photo);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (selectionMode) {
+                        handleToggleSelectCard(photo.id, cardIndex, e.shiftKey);
+                      } else {
+                        onSelectPhoto(photo);
+                      }
+                    }
+                  }}
+                  tabIndex={0}
+                  role="button"
+                  className={`group bg-white rounded-xl overflow-hidden text-left transition-all duration-150 hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                    isSelected
+                      ? 'border-2 border-[#2563EB] ring-2 ring-[#2563EB]/20'
+                      : conflict.hasConflict
+                        ? 'border border-red-300 hover:border-red-400'
+                        : 'border border-[#E4E4E7] hover:border-[#D4D4D8]'
+                  }`}
+                >
+                  <div className="aspect-[4/3] bg-[#F4F4F5] overflow-hidden relative">
+                    {photo.thumbnailDataUrl ? (
+                      <img
+                        src={photo.thumbnailDataUrl}
+                        alt={`${photo.registration} ${photo.aircraftModel}`}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-[#A1A1AA] gap-2">
+                        <Plane className="w-7 h-7" />
+                        <span className="text-xs font-mono">{photo.registration}</span>
+                      </div>
+                    )}
+                    <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5 pointer-events-none">
+                      {photo.recordStatus !== 'archived' && (
+                        <span className="px-2 py-0.5 text-[11px] font-medium rounded bg-[#FEF3C7]/95 text-[#B45309] border border-[#F59E0B]/40 shadow-xs">
+                          测试
+                        </span>
+                      )}
+                      {photo.isSmallSubject ? (
+                        <span className="px-2 py-0.5 text-[11px] font-medium rounded bg-[#F4F4F5]/95 text-[#3F3F46] border border-[#D4D4D8] shadow-xs">
+                          小目标(≤10%)
+                        </span>
+                      ) : photo.unreadableRegistration ? (
+                        <span className="px-2 py-0.5 text-[11px] font-medium rounded bg-[#F4F4F5]/95 text-[#52525B] border border-[#D4D4D8] shadow-xs">
+                          不可读 · 免识别
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label={isSelected ? `取消选中 ${photo.fileName}` : `选中 ${photo.fileName}`}
+                      aria-pressed={isSelected}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleSelectCard(photo.id, cardIndex, e.shiftKey);
+                      }}
+                      className={`absolute top-2.5 right-2.5 w-6 h-6 rounded-md flex items-center justify-center border transition-all cursor-pointer shadow-xs ${
+                        isSelected
+                          ? 'bg-[#2563EB] border-[#2563EB] text-white opacity-100'
+                          : selectionMode || filters.scope === 'unrecognized' || selectedIds.length > 0
+                            ? 'bg-white/90 border-[#D4D4D8] text-transparent hover:border-[#2563EB] opacity-100'
+                            : 'bg-white/85 border-[#D4D4D8] text-transparent hover:border-[#2563EB] opacity-75 group-hover:opacity-100'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[2.75]" />
+                    </button>
+                  </div>
+
+                  <div className="p-4">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3
+                        className={`font-mono text-base font-semibold tracking-tight truncate tabular-nums ${
+                          conflict.hasConflict ? 'text-[#DC2626]' : 'text-[#09090B]'
+                        }`}
+                      >
+                        {photo.registration}
+                      </h3>
+                      <span className="font-mono text-xs text-[#71717A] whitespace-nowrap shrink-0">
+                        {photo.icaoTypeCode || photo.fileFormat}
+                      </span>
+                    </div>
+
+                    <p className="mt-1 text-sm font-medium text-[#27272A] truncate">
+                      {photo.aircraftModel}
+                    </p>
+
+                    <div className="mt-2 flex items-center gap-1.5 text-xs text-[#71717A] truncate">
+                      <span className="truncate">{photo.airline}</span>
+                      {photo.livery && photo.livery !== '标准涂装' && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="truncate">{photo.livery}</span>
+                        </>
+                      )}
+                      {ageLabel && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums shrink-0">机龄 {ageLabel}</span>
+                        </>
+                      )}
+                      {photo.burstCount && photo.burstCount > 1 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono tabular-nums shrink-0 text-[#52525B]">
+                            含 {photo.burstCount} 张连拍
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onRevealPath) {
+                          onRevealPath(photo);
+                        }
+                      }}
+                      title={`点击跳转原文件：${photo.localFilePath || photo.sourceRelativePath || photo.fileName}`}
+                      className="mt-2 w-full flex items-center gap-1.5 text-[11px] font-mono text-[#2563EB] hover:text-[#1D4ED8] hover:underline truncate text-left cursor-pointer"
+                    >
+                      <FolderOpen className="w-3 h-3 shrink-0" />
+                      <span className="truncate">
+                        {photo.localFilePath || photo.sourceRelativePath || photo.fileName}
+                      </span>
+                    </button>
+
+                    <div className="mt-2.5 pt-2.5 border-t border-[#F4F4F5] flex items-center justify-between gap-2 text-xs text-[#71717A]">
+                      <span className="font-mono tabular-nums truncate">
+                        {photo.capturedDate} {photo.capturedAt.slice(11, 16)}
+                      </span>
+
+                      <span className="flex items-center gap-1.5 shrink-0 font-mono">
+                        {conflict.hasConflict ? (
+                          <span className="font-sans font-semibold text-[#DC2626]">
+                            {conflict.label}
+                          </span>
+                        ) : photo.isSmallSubject ? (
+                          <span className="font-sans font-medium text-[#52525B]">小目标 · 免识别</span>
+                        ) : photo.unreadableRegistration ? (
+                          <span className="font-sans font-medium text-[#52525B]">不可读 · 免识别</span>
+                        ) : photo.recordStatus !== 'archived' ? (
+                          <span className="font-sans font-medium text-[#D97706]">测试</span>
+                        ) : needsReview ? (
+                          <span className="font-sans font-medium text-[#D97706]">待复核</span>
+                        ) : regCount > 1 && photo.registration !== '未识别' ? (
+                          <span className="font-sans text-[#2563EB]">拍过 {regCount} 次</span>
+                        ) : (
+                          <span>{rawFlag ? photo.fileFormat : 'JPG'}</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {filteredPhotos.length > visibleLimit && (
+            <div className="text-center pt-4">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((prev) => prev + GALLERY_PAGE_SIZE)}
+                className="px-5 py-2.5 text-sm font-medium text-[#09090B] bg-white border border-[#E4E4E7] hover:bg-[#F4F4F5] rounded-lg transition-colors cursor-pointer"
+              >
+                加载更多航拍记录（已显示 {displayedPhotos.length} / {filteredPhotos.length}）
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

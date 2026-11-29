@@ -1,0 +1,265 @@
+{
+  "entities": {
+    "AircraftPhoto": {
+      "title": "AircraftPhoto",
+      "description": "An archived aviation spotting photo record with recognized aircraft identity, rich registry details (age, MSN, engines, ICAO24), burst deduplication metadata, relative path, capture timestamp, and camera EXIF metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique document ID matching the Firestore path photoId."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the photographer who owns this record."
+        },
+        "registration": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Normalized aircraft registration tail number (e.g. B-209M, JA873A)."
+        },
+        "aircraftModel": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Specific aircraft model and variant (e.g. Boeing 777-39L(ER))."
+        },
+        "aircraftFamily": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Aircraft family grouping (e.g. Boeing 777, Airbus A350, COMAC C919)."
+        },
+        "icaoTypeCode": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "ICAO aircraft type designator (e.g. B77W, A359, B789, C919)."
+        },
+        "manufacturer": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Airframe manufacturer (e.g. Boeing, Airbus, COMAC)."
+        },
+        "airline": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Operating airline name."
+        },
+        "livery": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Fuselage livery or special paint scheme."
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "description": "Recognition confidence level."
+        },
+        "recognitionNotes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Short explanation of where the registration and model cues were observed."
+        },
+        "airportTag": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional airport code or spotting location tag."
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Whether the photographer has manually reviewed and verified the entry."
+        },
+        "recordStatus": {
+          "type": "string",
+          "enum": ["test", "archived"],
+          "maxLength": 16,
+          "description": "Lifecycle status: 'test' for unarchived testing records or 'archived' for formal archive entries."
+        },
+        "builtDate": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Aircraft build year or manufacture date (e.g. 2015 or 2015-09-10)."
+        },
+        "firstFlightDate": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Aircraft first flight date."
+        },
+        "aircraftAgeText": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Human-readable computed aircraft age."
+        },
+        "msn": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Manufacturer Serial Number (MSN / CN)."
+        },
+        "lineNumber": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Production line number (LN)."
+        },
+        "icaoHex": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Mode-S 24-bit ICAO transponder hex code."
+        },
+        "engines": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Engine count and model specification."
+        },
+        "operatorIcao": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Operating airline 3-letter ICAO designator."
+        },
+        "sourceRelativePath": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Folder-qualified relative path preserving identity across camera card folders."
+        },
+        "burstCount": {
+          "type": "number",
+          "description": "Number of consecutive burst frames collapsed into this single pass archive record."
+        },
+        "burstFileNames": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 260
+          },
+          "maxItems": 50,
+          "description": "Ordered relative file paths/names of burst shots collapsed into this record."
+        },
+        "sharpnessScore": {
+          "type": "number",
+          "description": "Computed focus sharpness score of the selected sharpest frame."
+        },
+        "capturedAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40,
+          "description": "EXIF capture timestamp in ISO-like local/UTC format."
+        },
+        "capturedDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 16,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Archive date key in YYYY-MM-DD format."
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Original source file name (RAW or JPG)."
+        },
+        "fileFormat": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "Source file format extension in uppercase (CR3, NEF, ARW, RAF, DNG, JPG, etc.)."
+        },
+        "fileSizeBytes": {
+          "type": "number",
+          "description": "Original file size in bytes."
+        },
+        "cameraMake": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Camera manufacturer from EXIF."
+        },
+        "cameraModel": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Camera body model from EXIF."
+        },
+        "lensModel": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Lens model from EXIF."
+        },
+        "focalLength": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Formatted focal length string."
+        },
+        "aperture": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Formatted aperture f-stop string."
+        },
+        "shutterSpeed": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Formatted exposure shutter speed string."
+        },
+        "iso": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Formatted ISO sensitivity string."
+        },
+        "thumbnailDataUrl": {
+          "type": "string",
+          "maxLength": 220000,
+          "description": "Compact compressed JPEG/WebP preview thumbnail data URL for cross-device gallery rendering."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the photo was archived."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was last modified."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "registration",
+        "aircraftModel",
+        "aircraftFamily",
+        "icaoTypeCode",
+        "manufacturer",
+        "airline",
+        "livery",
+        "confidence",
+        "recognitionNotes",
+        "airportTag",
+        "verified",
+        "capturedAt",
+        "capturedDate",
+        "fileName",
+        "fileFormat",
+        "fileSizeBytes",
+        "cameraMake",
+        "cameraModel",
+        "lensModel",
+        "focalLength",
+        "aperture",
+        "shutterSpeed",
+        "iso",
+        "thumbnailDataUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/photos/{photoId}": {
+      "schema": {
+        "$ref": "#/entities/AircraftPhoto"
+      },
+      "description": "Private per-user archived aviation photographs owned and accessed solely by ownerUid."
+    }
+  }
+}
