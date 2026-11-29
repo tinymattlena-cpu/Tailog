@@ -1,114 +1,104 @@
-# Tailog — 航拍飞机注册号识别与个人机队归档图库
+# Tailog — 航拍飞机注册号自动识别与图库归档工具
 
-Tailog 是一款面向航拍摄影师的**完全独立运行** Web 应用（无需依赖任何第三方宿主或云端账号即可开箱使用），支持从主流相机 RAW 原片毫秒级提取预览图与完整 EXIF 器材参数，结合**视觉大模型 + 全球 63 万+ 民航机队与机龄本地双库 + 历史涂装按日匹配**，自动完成注册号识别、机型校准、连拍优选去重与图库归档统计。
-
----
-
-## 核心特性
-
-- **多品牌 RAW 原片毫秒级解析与完整 EXIF 器材识别**
-  - 支持富士 `.RAF`（含内嵌 JPEG APP1 EXIF 提取）、佳能 `.CR2 / .CR3`、尼康 `.NEF`、索尼 `.ARW`、松下 `.RW2`、奥林巴斯 `.ORF`、通用 `.DNG`、宾得 `.PEF` 及 `.JPG / .PNG / .WEBP`。
-  - 自动提取拍摄时间、相机机身、镜头型号、焦距（含等效焦距）、光圈、快门与 ISO，且**全程只读，绝不改动任何原片**。
-- **高精度注册号识别与防误纠错引擎**
-  - 支持「宁缺毋滥」防猜号提示词约束，避免远距/极小注册号被强行脑补为假号；
-  - 精确注册号优先联网补全航司并执行同廓形机型仲裁（如 A330/A340、A310/A350），杜绝误将正确注册号改写为同航司临近机号；
-  - 内置 63 万+ 全球民航本地机队库（`tar1090-db` + `ADSBexchange`，约 24 MB，每 24 小时自动增量同步）与 Planespotters / ADSBdb / HexDB 免费多源复核；
-  - 若非标准/军用/原型机号在机队库查实且与视觉机型航司一致，自动豁免静态编码规则告警。
-- **多云端视觉 API + 本机离线模型自由切换**
-  - 在网页 **「模型与 API」** 页面直接图形化配置，支持 **智谱 BigModel（含免费 `glm-4v-flash`）**、**OpenAI**、**Google Gemini**、**通义千问 DashScope**、**硅基流动**、**OpenRouter**、**DeepSeek**、**Anthropic Claude**，以及 **Ollama / LM Studio / vLLM** 本地开源视觉模型。
-  - 内置「一键环境与 API 完整性自检」，实时检查连通性与分环节路由状态。
-- **高效航拍归档工作流**
-  - 同文件夹连拍自动聚合，按清晰度优选最清晰帧入库；
-  - 图库内置「全部 / 正式归档 / 无需复核 / 待复核 / 未识别」分组、多选批量删除/移入待复核/一键重校机队库；
-  - 详情页支持点击拍摄日期查看当日全部照片、点击原始路径在资源管理器定位原片并复制路径、支持 CSV 导出与 Windows/macOS 标准归档重命名脚本导出。
-- **隐私优先，默认纯本地运行**
-  - **无需登录 Google 账号、无需配置 Firebase** 即可使用全部功能（归档数据默认保存在本机浏览器 IndexedDB 中）。
-  - 如需多设备同步，可按 [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md) 可选接入自己的免费 Firebase 项目开启 Google 登录与云端同步。
+专为拍机飞友打造的免费开源工具：**不用懂代码、不用登录账号、不改任何原片**，直接读取你的富士 `.RAF` / 佳能 `.CR2/.CR3` / 尼康 `.NEF` / 索尼 `.ARW` / `.DNG` / `.JPG` 照片，自动识别飞机注册号、机型、航司、机龄与机身镜头 EXIF，自动整理连拍并生成个人机队图库。
 
 ---
 
-## 一、独立安装与启动教程（不依赖任何其他应用）
+## 新手怎么安装？（任选最顺手的 1 种方式）
 
-### 环境要求
-- 安装 **Node.js 20 LTS**（或 18+）：前往 [https://nodejs.org](https://nodejs.org) 下载安装，安装时保持默认勾选 `Add to PATH`。
+### 方式一：纯点鼠标 3 步安装（不会用 GitHub 也能 3 分钟搞定，推荐 Windows 用户）
 
-### 方式 A：Windows 一键独立启动（推荐）
-1. 下载或克隆本仓库到本机任意目录（例如 `D:\Tailog`）：
-   ```bash
-   git clone https://github.com/tinymattlena-cpu/tailog.git
-   ```
-   或直接点击 GitHub 页面的 **Code → Download ZIP** 解压到本地文件夹。
-2. 首次运行：双击根目录的 **`start-windows.bat`**。
-   - 脚本会自动完成：`npm install` 安装依赖 → 生成 `.env` → 下载全球民航本地机队库（约 24 MB）→ 构建前端 → 启动 `http://localhost:3000` 并自动打开浏览器。
-3. **（强烈推荐）创建桌面图标，以后免黑窗一键打开**：
-   - 双击根目录的 **`create-desktop-shortcut.vbs`**，会在桌面生成 **「Tailog 航拍归档」** 快捷方式；
-   - 以后直接双击桌面图标，即可在后台静默启动 Tailog 并自动打开浏览器，完全独立于任何开发工具。
+1. **先装一个免费基础软件 Node.js**（只需要装这一次）
+   - 打开 [https://nodejs.org](https://nodejs.org)，点击页面上最大的绿色按钮（LTS 长期支持版）下载；
+   - 双击安装包，**一路点「下一步 / Next」** 装完即可（不用改任何选项）。
+2. **下载本软件**
+   - 回到当前 GitHub 页面，点击右上方绿色的 **`<> Code`** 按钮 → 点击最下面的 **`Download ZIP`**；
+   - 把下载好的压缩包解压到一个好找的文件夹（例如 `D:\Tailog`）。
+3. **双击启动**
+   - 打开解压出来的文件夹，找到 **`start-windows.bat`** 双击运行；
+   - 第一次运行会自动下载依赖和 63 万+ 全球民航机队库（大约等待 1~2 分钟），完成后会**自动弹出浏览器**打开 Tailog！
+   - **想以后在桌面直接点图标打开？** 再双击一次文件夹里的 **`create-desktop-shortcut.vbs`**，桌面就会出现 **「Tailog 航拍归档」** 图标，以后直接双击桌面图标就能用。
 
-### 方式 B：macOS / Linux 一键启动
-```bash
-git clone https://github.com/tinymattlena-cpu/tailog.git
-cd tailog
-chmod +x start-mac-linux.sh
-./start-mac-linux.sh
+> **macOS / Linux 用户**：解压后打开「终端」，把文件夹拖进终端（或 `cd` 进入目录），依次粘贴运行：
+> ```bash
+> chmod +x start-mac-linux.sh && ./start-mac-linux.sh
+> ```
+
+---
+
+### 方式二：让 AI 助手全自动帮你安装并检验（DeepSeek Harness / Cursor / Claude Code / Antigravity 等）
+
+如果你正在使用 **DeepSeek Harness** 或其他能操作电脑终端的 AI 编程/桌面助手，**完全不用自己折腾**——直接把下面这段话完整复制发给它，它会自动完成下载、安装、检验和创建桌面图标：
+
+```text
+请帮我在本地自动安装、启动并检验 Tailog 航拍识别软件，仓库地址是：
+https://github.com/tinymattlena-cpu/tailog.git
+
+请按顺序自动完成以下操作并在最后告诉我结果：
+1. 检查本机是否已安装 Node.js（建议 20 LTS）和 Git；如果缺少，请帮我用 winget / brew 自动安装或给出下载链接。
+2. 将仓库克隆到本地合适目录（例如 Windows 放 D:\Tailog 或用户目录\Tailog，macOS 放 ~/Tailog）。
+3. 进入目录依次执行：
+   - npm install --legacy-peer-deps
+   - node scripts/auto-setup.mjs
+   - npm run build
+4. 启动独立服务并自动检验：访问 http://127.0.0.1:3000/api/config 确认返回 HTTP 200 且全球机队库（fleetDbStatus.loadedCount）已加载超过 50 万条记录。
+5. 如果是 Windows，请帮我运行 create-desktop-shortcut.vbs 在桌面创建「Tailog 航拍归档」快捷方式，然后打开浏览器访问 http://localhost:3000。
 ```
-服务就绪后将自动打开 `http://localhost:3000`。
 
-### 方式 C：Docker 部署（可选）
-```bash
-cp .env.example .env
-docker compose up -d --build
+---
+
+### 方式三：Windows PowerShell 一行命令自动安装（进阶快捷）
+
+按 `Win + X` 打开 **终端 / PowerShell**，复制粘贴下面整段回车，会自动下载、安装并启动：
+
+```powershell
+git clone https://github.com/tinymattlena-cpu/tailog.git "$HOME\Tailog"; cd "$HOME\Tailog"; .\start-windows.bat
 ```
-访问 `http://localhost:3000`。
 
 ---
 
-## 二、首次使用配置指南（2 分钟上手）
+## 打开网页后怎么开始识别？（只需 1 分钟）
 
-打开 `http://localhost:3000` 后，点击顶部导航 **「模型与 API」**：
+打开 `http://localhost:3000` 后，点击顶部菜单 **「模型与 API」**，选一种识别方式：
 
-### 方案 1：使用云端视觉 API（推荐新手 / 轻薄本，免显卡）
-1. 在「主流云端视觉 API 预设」中选择任意平台（例如 **智谱开放平台 BigModel**，提供免费视觉模型 `glm-4v-flash` / `glm-4.6v-flash`；或 OpenAI / 通义千问 / Gemini / OpenRouter 等）；
-2. 填入你的 API Key（系统仅保存在本机 `.env`，不会上传第三方）；
-3. 在「分环节路由策略」中将初筛 / 裁剪 / 高清复核均指向已配置的通道，点击 **「保存配置」**；
-4. 点击 **「立即检查 API 与本地模型完整性」**，全部显示绿色就绪即可开始批量导入！
+### 推荐新手：填一个免费云端视觉 API（不吃显卡，轻薄本也能秒跑）
+1. 在「主流云端视觉 API 预设」中点击 **智谱开放平台（BigModel）**（提供免费视觉模型 `glm-4v-flash` / `glm-4.6v-flash`；也支持 OpenAI、通义千问、Gemini、硅基流动、OpenRouter、DeepSeek、Claude）；
+2. 前往对应平台注册并复制一个 API Key 粘贴进去（只保存在你自己电脑本地，绝不上传）；
+3. 点击 **「保存配置」** → 点击 **「立即检查 API 与本地模型完整性」**，看到绿色通过就可以切到 **「批量导入」** 开始选照片文件夹识别了！
 
-### 方案 2：纯本地离线识别（零 API 费用，需本机显存/统一内存）
-1. 安装 [Ollama](https://ollama.com/download) 并拉取视觉模型（推荐 `qwen2.5vl:7b` 或 `qwen3-vl:8b`）：
-   ```bash
-   ollama pull qwen2.5vl:7b
-   ```
-   > 也可以在首次运行脚本时附加 `--with-ollama` 参数（如 `start-windows.bat --with-ollama`）自动检测安装。
-2. 在网页「模型与 API」中点选 **Ollama (本机 11434)** 预设并保存，导入页面即可选择「纯本地」或「本地 + 机队库」模式。
+### 进阶选项：纯离线本地模型（完全免联网、零 API 费用，需独立显卡或 Mac M 系列芯片）
+1. 前往 [https://ollama.com/download](https://ollama.com/download) 安装 Ollama；
+2. 终端运行 `ollama pull qwen2.5vl:7b`（或 `qwen3-vl:8b`）；
+3. 在网页「模型与 API」选择 **Ollama (本机 11434)** 并保存即可纯离线使用。
 
 ---
 
-## 三、关于 Google 账号登录与云端同步（可选）
+## 核心功能一览
 
-**重要说明：**
-- **直接克隆本仓库后，应用默认以「纯本地模式」运行，不显示 Google 登录按钮，也完全不影响任何识别与归档功能。**
-- 如果你想开启右上角的 **「Google 登录同步」**（将照片索引同步到 Firestore 实现多设备共享），因为 Google OAuth 与 Firebase 域名授权绑定在各自独立的 Firebase 项目下，**每位部署者需要配置自己的免费 Firebase 项目**（Spark 免费额度对个人拍机归档完全够用）。
-- 完整图文步骤（含解决 `auth/unauthorized-domain` 报错、部署 `firestore.rules` 安全规则）请查看：
+- **多品牌 RAW 原片直读与完整 EXIF 器材提取**：支持富士 `.RAF`、佳能 `.CR2/.CR3`、尼康 `.NEF`、索尼 `.ARW`、松下 `.RW2`、奥林巴斯 `.ORF`、`.DNG`、`.PEF` 及 `.JPG/.PNG/.WEBP`，自动读出机身、镜头、焦距、光圈、快门与 ISO，**全程只读，绝不改动原照片**。
+- **63 万+ 全球民航机队与机龄双库**：内置 `tar1090-db` + `ADSBexchange` 本地双库（每日自动增量更新）与 Planespotters / ADSBdb / HexDB 多源校验；支持防猜号「宁缺毋滥」约束与同航司同廓形防误纠错。
+- **连拍优选与高效归档**：同目录连拍自动去重并优选最清晰帧；支持「无需复核 / 待复核 / 未识别」分区管理、多选批量删除/重校、详情页点击日期看当日全部照片、点击原始路径在资源管理器直达原片，以及 CSV / 重命名脚本导出。
+- **隐私优先，默认纯本地运行**：不需要注册账号，数据默认存在本机浏览器中。
+
+---
+
+## 可选：开启 Google 登录与多设备云端同步
+
+- **不配置 Firebase 也能 100% 完整使用本软件**（默认纯本地存储，界面不会弹出登录框）。
+- 如果希望在不同电脑间同步图库，需要配置一个你自己的免费 Firebase 项目（Spark 免费套餐即足够个人使用），详细图文教程见：
   👉 **[Firebase 与 Google 登录配置教程（docs/FIREBASE_SETUP.md）](docs/FIREBASE_SETUP.md)**
 
 ---
 
-## 四、常见问题排查
+## 常见问题
 
-| 问题现象 | 排查与解决方法 |
+| 遇到什么问题 | 怎么解决 |
 | --- | --- |
-| 打开页面提示无法连接 `localhost:3000` | 请确认已双击 `start-windows.bat` 或桌面快捷方式，并等待首次加载 63 万机队库完成（约 5~8 秒）。 |
-| 点击「原始路径」未定位到原片 | 本机需保持 `.env` 中 `ENABLE_LOCAL_FS_SCAN="true"` 且通过 `http://localhost:3000` 访问；若照片位于移动硬盘/SD 卡，确保已插盘即可跨盘自动定位。 |
-| 旧导入的富士 `.RAF` 照片显示「相机/镜头未记录」 | 点开照片详情，在「拍摄时间与相机 EXIF」右上角点击 **「重读原片 EXIF」** 即可无损补全；新导入的 `.RAF` / `.CR3` 会自动识别完整器材。 |
-| 开启 Firebase 后点击 Google 登录弹窗报错 `auth/unauthorized-domain` | 前往 Firebase Console → **Authentication → Settings → Authorized domains**，添加 `localhost` 和 `127.0.0.1`（或你的公网域名）。详见 [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)。 |
-| 3000 端口被其他程序占用 | 在 `.env` 中修改 `PORT="3001"` 并重启即可。 |
-
----
-
-## 技术栈与目录结构
-
-- 前端：React 19 + TypeScript + Vite + Tailwind CSS + Lucide Icons + `exifr`
-- 后端：Node.js + Express + `tsx` + 全球民航双库（`server/fleetDb.ts`）+ 历史涂装库（`server/liveryHistoryDb.ts`）
-- 可选云端：Firebase Authentication (Google) + Cloud Firestore（含完整安全规则 `firestore.rules`）
+| 双击 `start-windows.bat` 提示找不到 Node.js | 请先安装 [Node.js LTS](https://nodejs.org)，装完后重新双击即可。 |
+| 双击桌面图标后网页没立刻出来 | 首次启动需要约 5~8 秒加载 63 万条机队库，稍等几秒会自动弹出；想关闭后台服务可双击 `stop-windows.bat`。 |
+| 怎么停止或更新软件？ | 停止后台运行双击 `stop-windows.bat`；更新时重新下载新版覆盖或运行 `git pull` 后再运行 `npm run build`。 |
+| 3000 端口被占用 | 用记事本打开目录里的 `.env`，把 `PORT="3000"` 改成 `PORT="3001"` 后重启。 |
+| 开启 Firebase 后 Google 登录报 `unauthorized-domain` | 到 Firebase 控制台 `Authentication → Settings → Authorized domains` 添加 `localhost` 和 `127.0.0.1`，详见 [docs/FIREBASE_SETUP.md](docs/FIREBASE_SETUP.md)。 |
 
 ## License
 
