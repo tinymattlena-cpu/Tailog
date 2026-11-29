@@ -1,0 +1,6 @@
+{
+  "name": "Tailog — 航拍飞机注册号识别与云端归档图库",
+  "description": "极速解析多品牌相机 RAW 与 JPG 航拍照片，自动识别飞机注册号、机型、航司涂装并按 EXIF 拍摄时间云端与本地双轨归档。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
