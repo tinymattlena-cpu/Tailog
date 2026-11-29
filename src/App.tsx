@@ -3164,10 +3164,68 @@ export default function App() {
                 engines?: string;
                 operatorIcao?: string;
                 visualCorresponds?: boolean;
+                conflictDetected?: boolean;
+                conflictType?: 'family-mismatch' | 'historical-reuse';
+                conflictDetail?: string;
                 resolutionTrace?: string;
               } | null;
 
-              if (!data || !data.found || data.conflictDetected) {
+              if (!data) {
+                unchangedCount += 1;
+                return;
+              }
+
+              if (!data.found && data.conflictDetected) {
+                const preferDbOnConflict =
+                  data.conflictType !== 'historical-reuse' &&
+                  Boolean(data.aircraftModel || data.aircraftFamily || data.airline || data.icaoHex);
+                if (!preferDbOnConflict) {
+                  unchangedCount += 1;
+                  return;
+                }
+                const detail = data.conflictDetail || data.resolutionTrace || '机型差异';
+                const conflictResult: RecognitionResult = {
+                  registration: data.registration || photo.registration,
+                  aircraftModel: data.aircraftModel || photo.aircraftModel,
+                  aircraftFamily: data.aircraftFamily || photo.aircraftFamily,
+                  icaoTypeCode: data.icaoTypeCode || photo.icaoTypeCode,
+                  manufacturer: data.manufacturer || photo.manufacturer,
+                  airline: data.airline || photo.airline,
+                  livery: photo.livery || '',
+                  confidence: 'low',
+                  recognitionNotes: cleanConflictNotes(
+                    photo.recognitionNotes,
+                    `[机型冲突·待复核] ${detail}`
+                  ),
+                  builtDate: data.builtDate || photo.builtDate,
+                  firstFlightDate: data.firstFlightDate || photo.firstFlightDate,
+                  aircraftAgeText: data.aircraftAgeText || photo.aircraftAgeText,
+                  msn: data.msn || photo.msn,
+                  lineNumber: data.lineNumber || photo.lineNumber,
+                  icaoHex: data.icaoHex || photo.icaoHex,
+                  engines: data.engines || photo.engines,
+                  operatorIcao: data.operatorIcao || photo.operatorIcao,
+                  fleetVerified: false,
+                  fleetConflict: true,
+                  fleetConflictType: 'family-mismatch',
+                  fleetConflictDetail: detail.slice(0, 260),
+                };
+                if (user && photo.storageOrigin === 'cloud') {
+                  await updatePhotoRecognitionInFirestore(photo.id, conflictResult);
+                } else {
+                  const updatedPhoto: AircraftPhoto = {
+                    ...photo,
+                    ...conflictResult,
+                    updatedAtMs: Date.now(),
+                  };
+                  await saveLocalPhoto(updatedPhoto);
+                  updatedLocalMap.set(photo.id, updatedPhoto);
+                }
+                resolvedCount += 1;
+                return;
+              }
+
+              if (!data.found) {
                 unchangedCount += 1;
                 return;
               }

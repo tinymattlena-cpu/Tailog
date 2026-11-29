@@ -405,7 +405,8 @@ function mergeVisionWithFleetVerify(
   verified: FleetVerifyResult | null,
   capturedDate?: string
 ): AviationRecognitionOutput {
-  // Strict historical & family conflict rejection: NEVER overwrite visual model/family with conflicting DB record
+  // On family-mismatch conflict (non-historical-reuse), prefer the registry's aircraft metadata on the photo page
+  // while keeping fleetConflict=true + confidence='low' so the user can review/confirm in 1 click.
   if (verified && !verified.found && verified.conflictDetected) {
     const conflictPrefix =
       verified.conflictType === 'historical-reuse'
@@ -416,8 +417,53 @@ function mergeVisionWithFleetVerify(
     const mergedNotes = vision.recognitionNotes
       ? `${conflictNote} · ${vision.recognitionNotes}`.slice(0, 500)
       : conflictNote.slice(0, 500);
+    const preferDbFields =
+      verified.conflictType !== 'historical-reuse' &&
+      Boolean(verified.aircraftModel || verified.aircraftFamily || verified.airline || verified.icaoHex);
+    const dbModel = preferDbFields ? verified.aircraftModel || vision.aircraftModel : vision.aircraftModel;
+    const dbMfg = preferDbFields ? verified.manufacturer || vision.manufacturer : vision.manufacturer;
+    const dbIcao = preferDbFields ? verified.icaoTypeCode || vision.icaoTypeCode : vision.icaoTypeCode;
+    const dbFamily = preferDbFields
+      ? normalizeAircraftFamily(
+          verified.aircraftFamily || vision.aircraftFamily,
+          dbModel,
+          dbIcao,
+          dbMfg
+        )
+      : vision.aircraftFamily;
+
     return {
       ...vision,
+      registration: preferDbFields
+        ? clampStr(verified.registration, 32, vision.registration)
+        : vision.registration,
+      aircraftModel: clampStr(dbModel, 120, vision.aircraftModel),
+      aircraftFamily: clampStr(dbFamily, 64, vision.aircraftFamily),
+      icaoTypeCode: clampStr(dbIcao, 16, vision.icaoTypeCode),
+      manufacturer: clampStr(dbMfg, 64, vision.manufacturer),
+      airline:
+        preferDbFields && verified.airline
+          ? clampStr(verified.airline, 100, vision.airline)
+          : vision.airline,
+      builtDate:
+        preferDbFields && verified.builtDate ? clampStr(verified.builtDate, 32) : vision.builtDate,
+      firstFlightDate:
+        preferDbFields && verified.firstFlightDate
+          ? clampStr(verified.firstFlightDate, 32)
+          : vision.firstFlightDate,
+      aircraftAgeText:
+        preferDbFields && verified.aircraftAgeText
+          ? clampStr(verified.aircraftAgeText, 32)
+          : vision.aircraftAgeText,
+      msn: preferDbFields && (verified.msn || verified.cn) ? clampStr(verified.msn || verified.cn, 32) : vision.msn,
+      lineNumber:
+        preferDbFields && verified.lineNumber ? clampStr(verified.lineNumber, 24) : vision.lineNumber,
+      icaoHex: preferDbFields && verified.icaoHex ? clampStr(verified.icaoHex, 16) : vision.icaoHex,
+      engines: preferDbFields && verified.engines ? clampStr(verified.engines, 64) : vision.engines,
+      operatorIcao:
+        preferDbFields && verified.operatorIcao
+          ? clampStr(verified.operatorIcao, 16)
+          : vision.operatorIcao,
       confidence: 'low',
       fleetConflict: true,
       fleetConflictType: verified.conflictType || 'family-mismatch',

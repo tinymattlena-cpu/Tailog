@@ -2611,6 +2611,36 @@ export async function verifyFleetZeroAiQuota(
     return postOnlineArbitrated;
   }
 
+  const conflictRecord = onlinePrimaryResult?.record || exactLocal;
+  if (conflictDetected && conflictType !== 'historical-reuse' && conflictRecord) {
+    const sources: string[] = [];
+    if (exactLocal) {
+      sources.push(
+        exactLocal.source === 'tar1090-db' || exactLocal.source === 'rich-db'
+          ? '本地全球机队库'
+          : '本机档案库'
+      );
+    }
+    if (onlinePrimaryResult?.sources?.length) {
+      for (const s of onlinePrimaryResult.sources) {
+        if (!sources.includes(s)) sources.push(s);
+      }
+    }
+    const rich = buildVerifyRichFields(conflictRecord, input.capturedDate);
+    return {
+      found: false,
+      registration: conflictRecord.registration,
+      ...rich,
+      sources,
+      visualCorresponds: false,
+      conflictDetected: true,
+      conflictType,
+      conflictDetail,
+      resolutionTrace: `视觉与机队库冲突（${conflictDetail || '机型差异'}），已优先保留机队库信息并标红待复核`,
+      elapsedMs: Date.now() - startedAt,
+    };
+  }
+
   return {
     found: false,
     registration: effectivePrimary,
