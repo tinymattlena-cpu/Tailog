@@ -8,11 +8,12 @@ desktopPath = shell.SpecialFolders("Desktop")
 shortcutPath = desktopPath & "\Tailog 航拍归档.lnk"
 
 Set shortcut = shell.CreateShortcut(shortcutPath)
-shortcut.TargetPath = "wscript.exe"
-shortcut.Arguments = """" & dir & "\start-tailog-silent.vbs"""
+shortcut.TargetPath = "powershell.exe"
+shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & dir & "\start-tailog.ps1"""
 shortcut.WorkingDirectory = dir
 shortcut.Description = "启动 Tailog 航拍飞机注册号识别与归档图库 (http://localhost:3000)"
 shortcut.IconLocation = "shell32.dll,14"
+shortcut.WindowStyle = 7
 shortcut.Save
 
 MsgBox "已在桌面创建快捷方式「Tailog 航拍归档」！" & vbCrLf & vbCrLf & _
