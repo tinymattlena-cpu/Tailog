@@ -2402,65 +2402,56 @@ export async function verifyFleetZeroAiQuota(
     };
   };
 
-  // --- LAYER 1A-ARB: Enrich & arbitrate exact-match confusable aircraft BEFORE fuzzy OCR rewriting ---
-  // Prevents a real exact-match aircraft whose visual family was confused with a sibling silhouette
-  // (e.g. Edelweiss A340 HB-JMC visually misread as A330) from being silently overwritten by a 1-edit
-  // neighbor (e.g. Edelweiss A330 HB-JHC) in Layer 1B.
+  // --- LAYER 1A-ARB: Enrich & arbitrate exact-match aircraft BEFORE fuzzy OCR rewriting ---
+  // Prevents a real exact-match aircraft (e.g. Air Serbia A330 YU-ARC visually misread as A320,
+  // or Edelweiss A340 HB-JMC visually misread as A330) from being silently overwritten by a 1-edit
+  // neighbor (e.g. YU-APC / HB-JHC) in Layer 1B before its airline is even checked.
   if (exactLocal && conflictType === 'family-mismatch') {
-    const exactLocalKey = extractCanonicalFamilyKey(
-      `${exactLocal.aircraftFamily || ''} ${exactLocal.aircraftModel || ''} ${exactLocal.icaoTypeCode || ''}`
-    );
-    if (areFamiliesVisuallyConfusable(visFamilyKey, exactLocalKey)) {
-      if (allowOnline && (!exactLocal.airline || needsOnlineEnrichment(exactLocal))) {
-        onlinePrimaryResult = await lookupOnlineFreeSources(
-          exactLocal.registration,
-          exactLocal.icaoHex
-        );
-        onlinePrimaryFetched = true;
-        if (onlinePrimaryResult.record) {
-          const onlineCheck = checkRecordConflicts(input, onlinePrimaryResult.record);
-          if (!onlineCheck.conflict) {
-            const rich = buildVerifyRichFields(onlinePrimaryResult.record, input.capturedDate);
-            return {
-              found: true,
-              registration: onlinePrimaryResult.record.registration,
-              ...rich,
-              sources: onlinePrimaryResult.sources,
-              visualCorresponds: doesDbRecordCorrespondToVision(onlinePrimaryResult.record),
-              conflictDetected: false,
-              resolutionTrace: `已通过 ${onlinePrimaryResult.sources.join('+')} 复核确认`,
-              elapsedMs: Date.now() - startedAt,
-            };
-          }
-          conflictDetected = true;
-          conflictType = onlineCheck.type;
-          conflictDetail = onlineCheck.detail;
-        }
-      }
-
-      const preOcrArbitrated = tryExactRegistrationArbitration(
-        onlinePrimaryResult?.record || exactLocal,
-        onlinePrimaryResult?.sources
+    if (allowOnline && (!exactLocal.airline || needsOnlineEnrichment(exactLocal))) {
+      onlinePrimaryResult = await lookupOnlineFreeSources(
+        exactLocal.registration,
+        exactLocal.icaoHex
       );
-      if (preOcrArbitrated) {
-        return preOcrArbitrated;
+      onlinePrimaryFetched = true;
+      if (onlinePrimaryResult.record) {
+        const onlineCheck = checkRecordConflicts(input, onlinePrimaryResult.record);
+        if (!onlineCheck.conflict) {
+          const rich = buildVerifyRichFields(onlinePrimaryResult.record, input.capturedDate);
+          return {
+            found: true,
+            registration: onlinePrimaryResult.record.registration,
+            ...rich,
+            sources: onlinePrimaryResult.sources,
+            visualCorresponds: doesDbRecordCorrespondToVision(onlinePrimaryResult.record),
+            conflictDetected: false,
+            resolutionTrace: `已通过 ${onlinePrimaryResult.sources.join('+')} 复核确认`,
+            elapsedMs: Date.now() - startedAt,
+          };
+        }
+        conflictDetected = true;
+        conflictType = onlineCheck.type;
+        conflictDetail = onlineCheck.detail;
       }
+    }
+
+    const preOcrArbitrated = tryExactRegistrationArbitration(
+      onlinePrimaryResult?.record || exactLocal,
+      onlinePrimaryResult?.sources
+    );
+    if (preOcrArbitrated) {
+      return preOcrArbitrated;
     }
   }
 
-  // If the exact registration already exists in a visually confusable silhouette class AND has no
-  // explicit airline conflict (e.g. offline mode without airline metadata), never allow fuzzy 1~2-edit
-  // OCR rewriting to silently overwrite it into a different aircraft registration.
+  // If the exact registration ALREADY EXISTS as a real aircraft AND has no explicit airline conflict
+  // (e.g. same airline like Air Serbia YU-ARC, or offline mode without airline metadata), never allow
+  // fuzzy 1~2-edit OCR rewriting to silently overwrite it into a different registration.
+  // Only allow OCR rewriting when the exact registration does not exist (e.g. B-2OO6) or explicitly
+  // belongs to a DIFFERENT airline (e.g. B-LXA Cathay Pacific vs Hong Kong Airlines).
   const primaryForProtection = onlinePrimaryResult?.record || exactLocal;
-  const primaryProtectionKey = primaryForProtection
-    ? extractCanonicalFamilyKey(
-        `${primaryForProtection.aircraftFamily || ''} ${primaryForProtection.aircraftModel || ''} ${primaryForProtection.icaoTypeCode || ''}`
-      )
-    : '';
   const protectExactConfusableMatch = Boolean(
     primaryForProtection &&
       conflictType === 'family-mismatch' &&
-      areFamiliesVisuallyConfusable(visFamilyKey, primaryProtectionKey) &&
       !hasExplicitAirlineConflict(input.visualAirline, primaryForProtection.airline)
   );
 
