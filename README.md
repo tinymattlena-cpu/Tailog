@@ -57,19 +57,28 @@ git clone https://github.com/tinymattlena-cpu/tailog.git "$HOME\Tailog"; cd "$HO
 
 ---
 
-## 打开网页后怎么开始识别？（只需 1 分钟）
+## 二、视觉识别通道配置（导入 API Key 详细步骤）
 
-打开 `http://localhost:3000` 后，点击顶部菜单 **「模型与 API」**，选一种识别方式：
+打开 `http://localhost:3000` 后，点击顶部导航栏 **「模型与 API」** 页面，可根据硬件条件选择以下任一方案：
 
-### 推荐新手：填一个免费云端视觉 API
-1. 在「主流云端视觉 API 预设」中点击 **智谱开放平台（BigModel）**（提供免费视觉模型 `glm-4v-flash` / `glm-4.6v-flash`；也支持 OpenAI、通义千问、Gemini、硅基流动、OpenRouter、DeepSeek、Claude）；
-2. 前往对应平台注册并复制一个 API Key 粘贴进去；
-3. 点击 **「保存配置」** → 点击 **「立即检查 API 与本地模型完整性」**，看到绿色通过就可以切到 **「批量导入」** 开始选照片文件夹识别了！
+### 方案 A：云端视觉 API（推荐无独立显卡设备使用）
 
-### 进阶选项：纯离线本地模型（免联网，需独立显卡或 Mac M 系列芯片）
+1. **获取 API Key（任选其一）**
+   - **智谱开放平台（国内直连，提供免费视觉模型 `glm-4v-flash`）**：访问 [https://open.bigmodel.cn](https://open.bigmodel.cn) 注册登录后，在「API 密钥」页面新建并复制密钥（形如 `xxxxxxxx.yyyyyyyy`）。
+   - **Google Gemini**：访问 [https://aistudio.google.com/apikey](https://aistudio.google.com/apikey) 创建并复制以 `AIza` 开头的 API Key。
+   - **其他平台**：亦支持 OpenAI、通义千问 DashScope、硅基流动、OpenRouter、DeepSeek、Anthropic Claude，在对应控制台获取密钥即可。
+2. **在网页端导入密钥并设置分环节路由**
+   - 若使用智谱/通义千问/OpenAI 等通用兼容平台：在 **「主流云端视觉 API 预设」** 中点选对应服务商卡片（自动填充接口地址与模型），随后将密钥粘贴到 **「API Key」** 输入框（注意去除首尾空格）；
+   - 若使用 Google Gemini：将密钥粘贴到 **「Google Gemini API」** 区域的密钥输入框；
+   - 在下方 **「分环节路由策略」** 中，将「1. 初筛识别」「2. 局部裁剪 OCR」「3. 高清 / 小注册号 / 规则复核」三项全部切换为您刚才填写密钥的通道（避免因路由与密钥不匹配导致报错）；
+   - 点击 **「保存配置」**（配置将自动写入本机 `.env` 并即时热加载生效，无需手动重启）。
+3. **验证连通性**
+   - 点击 **「立即检查 API 与本地模型完整性」**，确认对应 API 与「分环节路由与文件定位自洽度」均显示绿色 `[ok]` 后，即可前往 **「批量导入」** 开始识别。
+
+### 方案 B：本机离线视觉模型（零 API 费用，完全离线运行）
 1. 前往 [https://ollama.com/download](https://ollama.com/download) 安装 Ollama；
 2. 终端运行 `ollama pull qwen2.5vl:7b`（或 `qwen3-vl:8b`）；
-3. 在网页「模型与 API」选择 **Ollama (本机 11434)** 并保存即可纯离线使用。
+3. 在网页 **「模型与 API」** 选择 **Ollama（本机 11434）** 预设，将分环节路由切换为本机视觉模型并保存，自检通过后即可纯离线使用。
 
 ---
 
