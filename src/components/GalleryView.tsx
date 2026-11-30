@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Check,
@@ -26,10 +26,13 @@ import {
   getFleetConflictInfo,
   isRawFormat,
   isUnrecognizedPhoto,
+  normalizeAircraftFamily,
+  normalizeAirlineName,
   type AircraftPhoto,
   type GalleryFilters,
   type RecordStatus,
 } from '../types/aviation';
+import { SearchableSelect, type SearchableSelectOption } from './SearchableSelect';
 
 interface GalleryViewProps {
   photos: AircraftPhoto[];
@@ -59,12 +62,83 @@ interface GalleryViewProps {
 }
 
 const QUICK_TABS: Array<{ id: GalleryFilters['quickFilter']; label: string }> = [
-  { id: 'all', label: '全部状态' },
-  { id: 'ready', label: '无需复核' },
-  { id: 'review', label: '待复核' },
+  { id: 'all', label: '全部格式' },
   { id: 'raw', label: 'RAW 原片' },
   { id: 'jpg', label: 'JPG / 其他' },
 ];
+
+const AIRLINE_SEARCH_ALIASES: Array<[RegExp, string[]]> = [
+  [/^air china$/i, ['国航', '中国国际航空', 'ca', 'cca']],
+  [/air china cargo/i, ['国货航', '中国国际货运航空', 'cao']],
+  [/china eastern/i, ['东航', '东方航空', 'mu', 'ces']],
+  [/china southern/i, ['南航', '南方航空', 'cz', 'csn']],
+  [/hainan/i, ['海航', '海南航空', 'hu', 'chh']],
+  [/sichuan/i, ['川航', '四川航空', '3u', 'csc']],
+  [/xiamen/i, ['厦航', '厦门航空', 'mf', 'cxa']],
+  [/shenzhen/i, ['深航', '深圳航空', 'zh', 'csz']],
+  [/shanghai airlines/i, ['上航', '上海航空', 'fm', 'csh']],
+  [/shandong/i, ['山航', '山东航空', 'sc', 'cdg']],
+  [/spring airlines/i, ['春秋', '春秋航空', '9c', 'cqh']],
+  [/juneyao/i, ['吉祥', '吉祥航空', 'ho', 'dkh']],
+  [/capital airlines/i, ['首都航空', '首航', 'jd', 'cbj']],
+  [/tianjin/i, ['天津航空', '天航', 'gs', 'gcr']],
+  [/loong/i, ['长龙', '长龙航空', 'gj', 'cdc']],
+  [/lucky air/i, ['祥鹏', '祥鹏航空', '8l', 'lke']],
+  [/tibet/i, ['西藏航空', '藏航', 'tv', 'tba']],
+  [/cathay/i, ['国泰', '国泰航空', 'cx', 'cpa']],
+  [/hong kong airlines/i, ['港航', '香港航空', 'hx', 'crk']],
+  [/hk express/i, ['香港快运', 'uo', 'hke']],
+  [/eva air/i, ['长荣', '长荣航空', 'br', 'eva']],
+  [/china airlines/i, ['华航', '中华航空', 'ci', 'cal']],
+  [/starlux/i, ['星宇', '星宇航空', 'jx', 'sjx']],
+  [/all nippon|ana/i, ['全日空', 'nh', 'ana']],
+  [/japan airlines|jal/i, ['日航', '日本航空', 'jl', 'jal']],
+  [/korean air/i, ['大韩', '大韩航空', 'ke', 'kal']],
+  [/asiana/i, ['韩亚', '韩亚航空', 'oz', 'aar']],
+  [/singapore airlines/i, ['新航', '新加坡航空', 'sq', 'sia']],
+  [/thai airways/i, ['泰航', '泰国航空', 'tg', 'tha']],
+  [/malaysia airlines/i, ['马航', '马来西亚航空', 'mh', 'mas']],
+  [/emirates/i, ['阿联酋', '阿联酋航空', 'ek', 'uae']],
+  [/qatar/i, ['卡塔尔', '卡塔尔航空', 'qr', 'qtr']],
+  [/etihad/i, ['阿提哈德', 'ey', 'etd']],
+  [/turkish/i, ['土航', '土耳其航空', 'tk', 'thy']],
+  [/lufthansa/i, ['汉莎', '德国汉莎', 'lh', 'dlh']],
+  [/air france/i, ['法航', '法国航空', 'af', 'afr']],
+  [/british airways/i, ['英航', '英国航空', 'ba', 'baw']],
+  [/klm/i, ['荷航', '荷兰皇家', 'kl', 'klm']],
+  [/swiss/i, ['瑞航', '瑞士航空', 'lx', 'swr']],
+  [/finnair/i, ['芬航', '芬兰航空', 'ay', 'fin']],
+  [/united airlines/i, ['美联航', 'ua', 'ual']],
+  [/delta/i, ['达美', 'dl', 'dal']],
+  [/american airlines/i, ['美航', 'aa', 'aal']],
+  [/air canada/i, ['加航', '加拿大航空', 'ac', 'aca']],
+  [/qantas/i, ['澳航', '澳洲航空', 'qf', 'qfa']],
+  [/fedex/i, ['联邦快递', 'fx', 'fdx']],
+  [/ups/i, ['联合包裹', '5x', 'ups']],
+  [/sf airlines/i, ['顺丰', '顺丰航空', 'o3', 'css']],
+  [/yto cargo/i, ['圆通', '圆通货运', 'yg', 'hyt']],
+];
+
+const FAMILY_SEARCH_ALIASES: Array<[RegExp, string[]]> = [
+  [/airbus/i, ['空客', '空中客车']],
+  [/boeing/i, ['波音']],
+  [/comac/i, ['商飞', '中国商飞', '国产']],
+  [/embraer/i, ['巴航', '巴航工业']],
+  [/bombardier/i, ['庞巴迪']],
+  [/atr/i, ['atr']],
+  [/cessna/i, ['塞斯纳']],
+  [/gulfstream/i, ['湾流']],
+];
+
+function collectAliases(name: string, rules: Array<[RegExp, string[]]>): string[] {
+  const aliases: string[] = [];
+  for (const [pattern, list] of rules) {
+    if (pattern.test(name)) {
+      aliases.push(...list);
+    }
+  }
+  return aliases;
+}
 
 const GALLERY_PAGE_SIZE = 60;
 
@@ -174,6 +248,43 @@ export function GalleryView({
   const uniqueRegsCount = new Set(
     filteredPhotos.map((p) => p.registration).filter((r) => r && r !== '未识别')
   ).size;
+
+  const airlineOptions = useMemo<SearchableSelectOption[]>(() => {
+    const counts = new Map<string, number>();
+    for (const p of photos) {
+      const norm = normalizeAirlineName(p.airline);
+      if (norm && norm !== '未知航司') {
+        counts.set(norm, (counts.get(norm) || 0) + 1);
+      }
+    }
+    return airlines.map((a) => ({
+      value: a,
+      label: a,
+      count: counts.get(a),
+      aliases: collectAliases(a, AIRLINE_SEARCH_ALIASES),
+    }));
+  }, [airlines, photos]);
+
+  const familyOptions = useMemo<SearchableSelectOption[]>(() => {
+    const counts = new Map<string, number>();
+    for (const p of photos) {
+      const fam = normalizeAircraftFamily(
+        p.aircraftFamily,
+        p.aircraftModel,
+        p.icaoTypeCode,
+        p.manufacturer
+      );
+      if (fam && fam !== '未分类') {
+        counts.set(fam, (counts.get(fam) || 0) + 1);
+      }
+    }
+    return families.map((f) => ({
+      value: f,
+      label: f,
+      count: counts.get(f),
+      aliases: collectAliases(f, FAMILY_SEARCH_ALIASES),
+    }));
+  }, [families, photos]);
 
   const handleToggleSelectCard = (photoId: string, cardIndex: number, shiftKey: boolean) => {
     setConfirmBulkDelete(false);
@@ -316,10 +427,14 @@ export function GalleryView({
             <span className="font-mono tabular-nums text-[#D97706] font-medium">
               待复核 {reviewPhotos.length} 张
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">
-              测试 {testPhotos.length} / 正式 {archivedPhotos.length}
-            </span>
+            {testPhotos.length > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums">
+                  测试 {testPhotos.length} 张
+                </span>
+              </>
+            )}
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums text-[#DC2626] font-medium">
               未识别 {unrecognizedPhotos.length} 张
@@ -466,13 +581,14 @@ export function GalleryView({
         >
           {(
             [
+              { id: 'all', label: `全部 (${photos.length})` },
               { id: 'ready', label: `无需复核 (${readyPhotos.length})` },
               { id: 'review', label: `待复核 (${reviewPhotos.length})` },
-              { id: 'test', label: `测试记录 (${testPhotos.length})` },
-              { id: 'archived', label: `正式归档 (${archivedPhotos.length})` },
               { id: 'unrecognized', label: `未识别 (${unrecognizedPhotos.length})` },
-              { id: 'all', label: `全部 (${photos.length})` },
-            ] as const
+              ...(testPhotos.length > 0 || filters.scope === 'test'
+                ? ([{ id: 'test', label: `测试记录 (${testPhotos.length})` }] as const)
+                : []),
+            ] as Array<{ id: GalleryFilters['scope']; label: string }>
           ).map((tab) => {
             const active = filters.scope === tab.id;
             return (
@@ -684,7 +800,7 @@ export function GalleryView({
             type="text"
             value={filters.search}
             onChange={(e) => onUpdateFilters({ search: e.target.value })}
-            placeholder="搜索注册号（如 B-2006、JA873A）、机型、航司、MSN、机龄、相对路径或文件名..."
+            placeholder="搜索注册号（支持省略横杠，如 B-2006 / tcjjy）、机型、航司、MSN 或文件名..."
             className="w-full pl-9 pr-8 py-2 text-sm bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg text-[#09090B] placeholder:text-[#A1A1AA] focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB] transition-colors"
           />
           {filters.search && (
@@ -699,10 +815,10 @@ export function GalleryView({
           )}
         </div>
 
-        {/* Segmented Quick Filter Tabs */}
+        {/* Segmented Format Filter Tabs */}
         <div
           role="tablist"
-          aria-label="格式与复核筛选"
+          aria-label="文件格式筛选"
           className="inline-flex items-center p-1 bg-[#F4F4F5] rounded-lg self-start lg:self-auto"
         >
           {QUICK_TABS.map((tab) => {
@@ -728,33 +844,25 @@ export function GalleryView({
 
         {/* Dropdown Filters & Sort */}
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="按航司筛选"
+          <SearchableSelect
+            ariaLabel="按航司筛选"
             value={filters.airline}
-            onChange={(e) => onUpdateFilters({ airline: e.target.value })}
-            className="px-3 py-2 text-xs font-medium text-[#52525B] bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB] max-w-[160px] cursor-pointer"
-          >
-            <option value="all">全部航空公司</option>
-            {airlines.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </select>
+            allLabel="全部航空公司"
+            options={airlineOptions}
+            placeholder="搜索航司（如 东航 / China Eastern / MU）"
+            maxWidthClass="max-w-[165px]"
+            onChange={(next) => onUpdateFilters({ airline: next })}
+          />
 
-          <select
-            aria-label="按机族筛选"
+          <SearchableSelect
+            ariaLabel="按机族筛选"
             value={filters.family}
-            onChange={(e) => onUpdateFilters({ family: e.target.value })}
-            className="px-3 py-2 text-xs font-medium text-[#52525B] bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB] max-w-[150px] cursor-pointer"
-          >
-            <option value="all">全部机族</option>
-            {families.map((f) => (
-              <option key={f} value={f}>
-                {f}
-              </option>
-            ))}
-          </select>
+            allLabel="全部机族"
+            options={familyOptions}
+            placeholder="搜索机型/机族（如 320 / 787 / 空客）"
+            maxWidthClass="max-w-[155px]"
+            onChange={(next) => onUpdateFilters({ family: next })}
+          />
 
           <select
             aria-label="排序方式"
@@ -766,6 +874,7 @@ export function GalleryView({
           >
             <option value="captured_desc">拍摄时间：最新优先</option>
             <option value="captured_asc">拍摄时间：最早优先</option>
+            <option value="created_desc">识别时间：最新优先</option>
             <option value="registration_asc">注册号：A–Z</option>
           </select>
 

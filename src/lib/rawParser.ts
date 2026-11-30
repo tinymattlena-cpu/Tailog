@@ -381,15 +381,15 @@ function detectSkySubjectRegion(
   const maxSpanRatio = Math.max(boxW / probeW, boxH / probeH);
   const rawSubjectW = (boxW / probeW) * srcW;
 
-  // Truly tiny distant speck (< 220px wide and tiny sky dot) -> fast-skip at 0 cost unless manual re-recognize
+  // Truly tiny distant speck (< 140px wide and tiny sky dot) -> fast-skip at 0 cost unless manual re-recognize
   const isSmallSubject =
     !ignoreSmallSubjectSkip &&
     areaRatio > 0 &&
-    ((areaRatio <= 0.025 && maxSpanRatio <= 0.22 && activeRatio <= 0.018) ||
-      (areaRatio <= 0.045 && maxSpanRatio <= 0.26 && rawSubjectW < 220));
+    ((areaRatio <= 0.012 && maxSpanRatio <= 0.14 && activeRatio <= 0.01) ||
+      (areaRatio <= 0.02 && maxSpanRatio <= 0.18 && rawSubjectW < 140));
 
   const estimatedSubjectAreaPercent =
-    isSmallSubject || areaRatio <= 0.1
+    isSmallSubject || areaRatio <= 0.08
       ? Math.max(1, Math.min(10, Math.round(Math.max(activeRatio, areaRatio * 0.65) * 100)))
       : undefined;
 

@@ -145,10 +145,10 @@ export interface GalleryFilters {
   scope: 'test' | 'archived' | 'ready' | 'review' | 'unrecognized' | 'all';
   search: string;
   date: string;
-  quickFilter: 'all' | 'ready' | 'review' | 'raw' | 'jpg';
+  quickFilter: 'all' | 'raw' | 'jpg';
   airline: string;
   family: string;
-  sortBy: 'captured_desc' | 'captured_asc' | 'registration_asc';
+  sortBy: 'captured_desc' | 'captured_asc' | 'created_desc' | 'registration_asc';
 }
 
 export interface FleetDbStatus {
@@ -607,6 +607,9 @@ export function normalizeAircraftFamily(
   if (/CITATION|\bC56X\b|\bC680\b|\bC68A\b|\bC750\b|\bC525\b/i.test(check)) return 'Cessna Citation';
   if (/FALCON|\bF2TH\b|\bFA[78]X\b|\bF900\b/i.test(check)) return 'Dassault Falcon';
 
+  if (/SPITFIRE/i.test(check)) return 'Supermarine Spitfire';
+  if (/BOMBARDIER\s+GLOBAL/i.test(check)) return 'Bombardier Global';
+
   // Fallback cleanup
   if (!famClean || famClean === '未分类' || famClean === '未知' || famClean.toLowerCase() === 'unknown') {
     if (modelStr && modelStr !== '未知机型' && modelStr !== '远距小目标') {
@@ -617,4 +620,45 @@ export function normalizeAircraftFamily(
     return '未分类';
   }
   return famClean.replace(/\s+/g, ' ').slice(0, 64);
+}
+
+/**
+ * Normalizes airline names across VLM, local FleetDB, and Planespotters sources
+ * (e.g. "中国东方航空 (China Eastern Airlines)", "China Eastern (China Eastern Airlines)", "China Eastern")
+ * so Gallery airline filters never show duplicate entries for the same carrier.
+ */
+export function normalizeAirlineName(rawAirline?: string | null): string {
+  let s = (rawAirline || '').trim();
+  if (!s || s === '未知航司') return '未知航司';
+
+  // Unwrap "中文/简称 (English Name)" when parenthetical contains Latin letters
+  const parenMatch = s.match(/^.+?\(([^()]+)\)$/);
+  if (parenMatch && /[A-Za-z]/.test(parenMatch[1])) {
+    s = parenMatch[1].trim();
+  }
+
+  const low = s.toLowerCase();
+  if (/china\s*eastern|东方航空|東方航空/.test(low)) return 'China Eastern Airlines';
+  if (/china\s*southern|南方航空/.test(low)) return 'China Southern Airlines';
+  if (low === 'air china' || /中国国际航空/.test(low)) return 'Air China';
+  if (/air\s*china\s*cargo|国货航/.test(low)) return 'Air China Cargo';
+  if (/spring\s*airlines|春秋航空/.test(low)) return 'Spring Airlines';
+  if (/juneyao|吉祥航空/.test(low)) return 'Juneyao Air';
+  if (/hainan\s*airlines|海南航空/.test(low)) return 'Hainan Airlines';
+  if (/sichuan\s*airlines|四川航空/.test(low)) return 'Sichuan Airlines';
+  if (/xiamen\s*air|厦门航空/.test(low)) return 'XiamenAir';
+  if (/shenzhen\s*airlines|深圳航空/.test(low)) return 'Shenzhen Airlines';
+  if (/shanghai\s*airlines|上海航空/.test(low)) return 'Shanghai Airlines';
+  if (/shandong\s*airlines|山东航空/.test(low)) return 'Shandong Airlines';
+  if (/thai\s*airasia/.test(low)) return 'Thai AirAsia';
+  if (/vietjet\s*air\s*thailand|thai\s*vietjet|vietjetair\s*thailand/.test(low)) return 'Thai Vietjet Air';
+  if (/aeroflot/.test(low)) return 'Aeroflot';
+  if (/bangkok\s*air/.test(low)) return 'Bangkok Airways';
+  if (low === 'nokair' || /nok\s*air/.test(low)) return 'Nok Air';
+  if (low === 'hk express' || /hong\s*kong\s*express/.test(low)) return 'HK Express';
+  if (low === 'eva air') return 'EVA Air';
+  if (/cathay\s*pacific|国泰航空/.test(low)) return 'Cathay Pacific';
+  if (/thai\s*airways/.test(low)) return 'Thai Airways';
+
+  return s.replace(/\s+/g, ' ');
 }
