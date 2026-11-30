@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
-import { Calendar, Plane } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, Check, CheckSquare, Loader2, Plane, Trash2, X } from 'lucide-react';
 import type { AircraftPhoto } from '../types/aviation';
 
 interface TimelineViewProps {
   photos: AircraftPhoto[];
   onSelectPhoto: (photo: AircraftPhoto) => void;
   onGoImport: () => void;
+  onBulkDeletePhotos: (photoIds: string[]) => Promise<void>;
 }
 
 interface DayGroup {
@@ -15,10 +16,20 @@ interface DayGroup {
   airlines: string[];
 }
 
-export function TimelineView({ photos, onSelectPhoto, onGoImport }: TimelineViewProps) {
+export function TimelineView({
+  photos,
+  onSelectPhoto,
+  onGoImport,
+  onBulkDeletePhotos,
+}: TimelineViewProps) {
   const [visibleDays, setVisibleDays] = useState(10);
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
   const [includeTests, setIncludeTests] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const lastClickedIndexRef = useRef<number | null>(null);
 
   const testCount = useMemo(
     () => photos.filter((p) => p.recordStatus !== 'archived').length,
@@ -52,6 +63,116 @@ export function TimelineView({ photos, onSelectPhoto, onGoImport }: TimelineView
         return { date, items: sorted, uniqueRegistrations: regs, airlines };
       });
   }, [scopedPhotos]);
+
+  useEffect(() => {
+    const scopedSet = new Set(scopedPhotos.map((p) => p.id));
+    setSelectedIds((prev) => {
+      const next = prev.filter((id) => scopedSet.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [scopedPhotos]);
+
+  const displayedGroups = useMemo(() => groups.slice(0, visibleDays), [groups, visibleDays]);
+
+  const visibleOrderedIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const group of displayedGroups) {
+      const isExpanded = Boolean(expandedDays[group.date]);
+      const shown = isExpanded ? group.items : group.items.slice(0, 24);
+      for (const item of shown) {
+        ids.push(item.id);
+      }
+    }
+    return ids;
+  }, [displayedGroups, expandedDays]);
+
+  const visibleIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    visibleOrderedIds.forEach((id, idx) => map.set(id, idx));
+    return map;
+  }, [visibleOrderedIds]);
+
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const isSelecting = selectionMode || selectedIds.length > 0;
+
+  const handleToggleSelectPhoto = (photoId: string, shiftKey: boolean) => {
+    setConfirmBulkDelete(false);
+    const currentIndex = visibleIndexById.get(photoId) ?? null;
+    setSelectedIds((prev) => {
+      const nextSet = new Set(prev);
+      if (
+        shiftKey &&
+        currentIndex !== null &&
+        lastClickedIndexRef.current !== null &&
+        visibleOrderedIds.length > 0
+      ) {
+        const start = Math.max(0, Math.min(lastClickedIndexRef.current, currentIndex));
+        const end = Math.min(
+          visibleOrderedIds.length - 1,
+          Math.max(lastClickedIndexRef.current, currentIndex)
+        );
+        const shouldSelect = !nextSet.has(photoId);
+        for (let i = start; i <= end; i += 1) {
+          const targetId = visibleOrderedIds[i];
+          if (shouldSelect) nextSet.add(targetId);
+          else nextSet.delete(targetId);
+        }
+      } else if (nextSet.has(photoId)) {
+        nextSet.delete(photoId);
+      } else {
+        nextSet.add(photoId);
+      }
+      return Array.from(nextSet);
+    });
+    if (currentIndex !== null) {
+      lastClickedIndexRef.current = currentIndex;
+    }
+  };
+
+  const handleToggleDaySelection = (group: DayGroup) => {
+    setConfirmBulkDelete(false);
+    const dayIds = group.items.map((item) => item.id);
+    const allSelected = dayIds.length > 0 && dayIds.every((id) => selectedIdSet.has(id));
+    setSelectedIds((prev) => {
+      const nextSet = new Set(prev);
+      if (allSelected) {
+        for (const id of dayIds) nextSet.delete(id);
+      } else {
+        for (const id of dayIds) nextSet.add(id);
+      }
+      return Array.from(nextSet);
+    });
+  };
+
+  const handleClearSelection = () => {
+    setSelectedIds([]);
+    setConfirmBulkDelete(false);
+    lastClickedIndexRef.current = null;
+  };
+
+  const handleToggleSelectionMode = () => {
+    setConfirmBulkDelete(false);
+    setSelectionMode((prev) => {
+      if (prev) {
+        setSelectedIds([]);
+        lastClickedIndexRef.current = null;
+      }
+      return !prev;
+    });
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    if (selectedIds.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await onBulkDeletePhotos(selectedIds);
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+      lastClickedIndexRef.current = null;
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   if (scopedPhotos.length === 0) {
     return (
@@ -89,10 +210,8 @@ export function TimelineView({ photos, onSelectPhoto, onGoImport }: TimelineView
     );
   }
 
-  const displayedGroups = groups.slice(0, visibleDays);
-
   return (
-    <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8 space-y-10">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8 space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#09090B]">
@@ -104,43 +223,160 @@ export function TimelineView({ photos, onSelectPhoto, onGoImport }: TimelineView
           </p>
         </div>
 
-        {testCount > 0 && (
-          <label className="inline-flex items-center gap-2 text-xs font-medium text-[#52525B] bg-white border border-[#E4E4E7] px-3 py-2 rounded-lg cursor-pointer self-start sm:self-auto">
-            <input
-              type="checkbox"
-              checked={includeTests}
-              onChange={(e) => setIncludeTests(e.target.checked)}
-              className="w-3.5 h-3.5 accent-[#2563EB] rounded cursor-pointer"
-            />
-            <span>包含测试记录 ({testCount})</span>
-          </label>
-        )}
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={handleToggleSelectionMode}
+            className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              isSelecting
+                ? 'text-[#2563EB] bg-blue-50 border-blue-200'
+                : 'text-[#52525B] bg-white border-[#E4E4E7] hover:bg-[#F4F4F5] hover:text-[#09090B]'
+            }`}
+          >
+            <CheckSquare className="w-3.5 h-3.5" />
+            <span>{isSelecting ? '退出多选模式' : '多选删除'}</span>
+          </button>
+
+          {testCount > 0 && (
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-[#52525B] bg-white border border-[#E4E4E7] px-3 py-2 rounded-lg cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeTests}
+                onChange={(e) => setIncludeTests(e.target.checked)}
+                className="w-3.5 h-3.5 accent-[#2563EB] rounded cursor-pointer"
+              />
+              <span>包含测试记录 ({testCount})</span>
+            </label>
+          )}
+        </div>
       </div>
+
+      {/* Multi-select sticky action bar */}
+      {isSelecting && (
+        <div className="sticky top-16 z-30 bg-white/95 backdrop-blur-sm border border-blue-200 shadow-sm rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 text-[#09090B]">
+            <span className="font-medium">
+              已选 <span className="font-mono tabular-nums text-[#2563EB]">{selectedIds.length}</span> 张照片
+            </span>
+            <span className="text-[#71717A] hidden sm:inline">
+              （点击卡片或左上角复选框多选，支持 Shift 连选与按日全选）
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={handleClearSelection}
+                className="px-3 py-1.5 font-medium text-[#52525B] bg-[#F4F4F5] hover:bg-[#E4E4E7] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                清空已选
+              </button>
+            )}
+
+            {selectedIds.length > 0 &&
+              (confirmBulkDelete ? (
+                <div className="inline-flex items-center gap-2 bg-red-50 border border-red-200 px-2.5 py-1 rounded-lg">
+                  <span className="text-[#DC2626] font-medium">
+                    确认删除这 {selectedIds.length} 条记录？
+                  </span>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => void handleConfirmBulkDelete()}
+                    className="px-2.5 py-1 font-medium text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-md transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    {bulkBusy ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3 h-3" />
+                    )}
+                    <span>确认删除</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => setConfirmBulkDelete(false)}
+                    className="px-2 py-1 font-medium text-[#52525B] hover:text-[#09090B] cursor-pointer"
+                  >
+                    取消
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="px-3 py-1.5 font-medium text-white bg-[#DC2626] hover:bg-[#B91C1C] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>删除已选 ({selectedIds.length})</span>
+                </button>
+              ))}
+
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={handleToggleSelectionMode}
+              aria-label="退出多选模式"
+              className="p-1.5 text-[#71717A] hover:text-[#09090B] hover:bg-[#F4F4F5] rounded-lg transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-10">
         {displayedGroups.map((group) => {
           const isExpanded = Boolean(expandedDays[group.date]);
           const shownItems = isExpanded ? group.items : group.items.slice(0, 24);
+          const allDaySelected =
+            group.items.length > 0 && group.items.every((item) => selectedIdSet.has(item.id));
+          const daySelectedCount = group.items.reduce(
+            (acc, item) => acc + (selectedIdSet.has(item.id) ? 1 : 0),
+            0
+          );
 
           return (
             <section key={group.date} className="space-y-4">
               {/* Day Header */}
-              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 border-b border-[#E4E4E7] pb-3">
-                <div className="flex items-baseline gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E4E4E7] pb-3">
+                <div className="flex flex-wrap items-baseline gap-3">
                   <h2 className="font-mono text-xl font-semibold text-[#09090B] tabular-nums">
                     {group.date}
                   </h2>
                   <span className="text-xs text-[#71717A] font-mono tabular-nums">
                     {group.items.length} 张 · {group.uniqueRegistrations.length} 架注册号
+                    {daySelectedCount > 0 ? ` · 已选 ${daySelectedCount} 张` : ''}
                   </span>
                 </div>
 
-                {group.airlines.length > 0 && (
-                  <p className="text-xs text-[#71717A] truncate max-w-xl">
-                    {group.airlines.slice(0, 4).join(' · ')}
-                    {group.airlines.length > 4 ? ` 等 ${group.airlines.length} 家航司` : ''}
-                  </p>
-                )}
+                <div className="flex flex-wrap items-center gap-3">
+                  {group.airlines.length > 0 && (
+                    <p className="text-xs text-[#71717A] truncate max-w-xl">
+                      {group.airlines.slice(0, 4).join(' · ')}
+                      {group.airlines.length > 4 ? ` 等 ${group.airlines.length} 家航司` : ''}
+                    </p>
+                  )}
+
+                  {isSelecting && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDaySelection(group)}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap cursor-pointer font-mono tabular-nums ${
+                        allDaySelected
+                          ? 'text-[#2563EB] bg-blue-50 border-blue-200 hover:bg-blue-100'
+                          : 'text-[#52525B] bg-white border-[#E4E4E7] hover:bg-[#F4F4F5] hover:text-[#09090B]'
+                      }`}
+                    >
+                      {allDaySelected
+                        ? `取消全选当日 (${group.items.length})`
+                        : `全选当日 (${group.items.length})`}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Chronological cards */}
@@ -150,51 +386,85 @@ export function TimelineView({ photos, onSelectPhoto, onGoImport }: TimelineView
                   const exifBrief = [photo.focalLength, photo.aperture, photo.shutterSpeed, photo.iso]
                     .filter(Boolean)
                     .join(' · ');
+                  const isSelected = selectedIdSet.has(photo.id);
 
                   return (
-                    <button
-                      key={photo.id}
-                      type="button"
-                      onClick={() => onSelectPhoto(photo)}
-                      className="group flex items-center gap-4 p-3 bg-white border border-[#E4E4E7] hover:border-[#D4D4D8] rounded-xl text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
-                    >
-                      <div className="w-28 h-21 rounded-lg bg-[#F4F4F5] overflow-hidden shrink-0">
-                        {photo.thumbnailDataUrl ? (
-                          <img
-                            src={photo.thumbnailDataUrl}
-                            alt={photo.registration}
-                            referrerPolicy="no-referrer"
-                            loading="lazy"
-                            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-[#A1A1AA]">
-                            <Plane className="w-5 h-5" />
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="font-mono text-sm font-semibold text-[#09090B] truncate tabular-nums">
-                            {photo.registration}
-                          </span>
-                          <span className="font-mono text-xs text-[#71717A] tabular-nums shrink-0">
-                            {timeStr}
-                          </span>
+                    <div key={photo.id} className="relative group">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          if (isSelecting || e.shiftKey) {
+                            handleToggleSelectPhoto(photo.id, e.shiftKey);
+                          } else {
+                            onSelectPhoto(photo);
+                          }
+                        }}
+                        className={`w-full flex items-center gap-4 p-3 bg-white border rounded-xl text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] ${
+                          isSelected
+                            ? 'border-[#2563EB] ring-2 ring-[#2563EB]/20 bg-blue-50/30'
+                            : 'border-[#E4E4E7] hover:border-[#D4D4D8]'
+                        }`}
+                      >
+                        <div className="w-28 h-21 rounded-lg bg-[#F4F4F5] overflow-hidden shrink-0">
+                          {photo.thumbnailDataUrl ? (
+                            <img
+                              src={photo.thumbnailDataUrl}
+                              alt={photo.registration}
+                              referrerPolicy="no-referrer"
+                              loading="lazy"
+                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-[#A1A1AA]">
+                              <Plane className="w-5 h-5" />
+                            </div>
+                          )}
                         </div>
 
-                        <p className="mt-0.5 text-sm text-[#27272A] truncate">{photo.aircraftModel}</p>
-                        <p className="mt-0.5 text-xs text-[#71717A] truncate">
-                          {photo.airline}
-                          {photo.livery && photo.livery !== '标准涂装' ? ` · ${photo.livery}` : ''}
-                        </p>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="font-mono text-sm font-semibold text-[#09090B] truncate tabular-nums">
+                              {photo.registration}
+                            </span>
+                            <span className="font-mono text-xs text-[#71717A] tabular-nums shrink-0">
+                              {timeStr}
+                            </span>
+                          </div>
 
-                        <p className="mt-2 font-mono text-[11px] text-[#71717A] truncate tabular-nums">
-                          {exifBrief || `${photo.fileFormat} · ${photo.fileName}`}
-                        </p>
-                      </div>
-                    </button>
+                          <p className="mt-0.5 text-sm text-[#27272A] truncate">
+                            {photo.aircraftModel}
+                          </p>
+                          <p className="mt-0.5 text-xs text-[#71717A] truncate">
+                            {photo.airline}
+                            {photo.livery && photo.livery !== '标准涂装' ? ` · ${photo.livery}` : ''}
+                          </p>
+
+                          <p className="mt-2 font-mono text-[11px] text-[#71717A] truncate tabular-nums">
+                            {exifBrief || `${photo.fileFormat} · ${photo.fileName}`}
+                          </p>
+                        </div>
+                      </button>
+
+                      {/* Corner selection checkbox */}
+                      <button
+                        type="button"
+                        aria-label={isSelected ? `取消选中 ${photo.registration}` : `选中 ${photo.registration}`}
+                        aria-pressed={isSelected}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleSelectPhoto(photo.id, e.shiftKey);
+                        }}
+                        className={`absolute top-2 left-2 w-6 h-6 rounded-md border flex items-center justify-center transition-all cursor-pointer shadow-xs ${
+                          isSelected
+                            ? 'bg-[#2563EB] border-[#2563EB] text-white opacity-100'
+                            : isSelecting
+                              ? 'bg-white/95 border-[#D4D4D8] text-transparent hover:border-[#2563EB] opacity-100'
+                              : 'bg-white/90 border-[#D4D4D8] text-transparent hover:border-[#2563EB] opacity-0 group-hover:opacity-100 focus:opacity-100'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>

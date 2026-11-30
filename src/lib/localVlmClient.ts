@@ -558,8 +558,29 @@ export async function runLocalPrecisionPipeline(params: {
           ? '[历史注册号重用冲突·待复核]'
           : '[机型冲突·待复核]';
       const detail = verified.conflictDetail || verified.resolutionTrace;
+      const preferDbFields =
+        verified.conflictType !== 'historical-reuse' &&
+        Boolean(verified.aircraftModel || verified.aircraftFamily || verified.airline || verified.icaoHex);
       merged = {
         ...merged,
+        registration: preferDbFields ? verified.registration || merged.registration : merged.registration,
+        aircraftModel: preferDbFields ? verified.aircraftModel || merged.aircraftModel : merged.aircraftModel,
+        aircraftFamily: preferDbFields ? verified.aircraftFamily || merged.aircraftFamily : merged.aircraftFamily,
+        icaoTypeCode: preferDbFields ? verified.icaoTypeCode || merged.icaoTypeCode : merged.icaoTypeCode,
+        manufacturer: preferDbFields ? verified.manufacturer || merged.manufacturer : merged.manufacturer,
+        airline: preferDbFields && verified.airline ? verified.airline : merged.airline,
+        builtDate: preferDbFields ? verified.builtDate || merged.builtDate : merged.builtDate,
+        firstFlightDate: preferDbFields
+          ? verified.firstFlightDate || merged.firstFlightDate
+          : merged.firstFlightDate,
+        aircraftAgeText: preferDbFields
+          ? verified.aircraftAgeText || merged.aircraftAgeText
+          : merged.aircraftAgeText,
+        msn: preferDbFields ? verified.msn || verified.cn || merged.msn : merged.msn,
+        lineNumber: preferDbFields ? verified.lineNumber || merged.lineNumber : merged.lineNumber,
+        icaoHex: preferDbFields ? verified.icaoHex || merged.icaoHex : merged.icaoHex,
+        engines: preferDbFields ? verified.engines || merged.engines : merged.engines,
+        operatorIcao: preferDbFields ? verified.operatorIcao || merged.operatorIcao : merged.operatorIcao,
         confidence: 'low',
         fleetConflict: true,
         fleetConflictType: verified.conflictType || 'family-mismatch',

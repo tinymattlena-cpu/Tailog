@@ -67,6 +67,7 @@ interface ImportViewProps {
   onFilesSelected: (files: FileList | File[]) => void;
   onLocalPathScan: (folderPath: string, recursive: boolean) => Promise<void>;
   onRetryItem: (itemId: string) => void;
+  onRemoveQueueItem: (itemId: string) => void;
   onTogglePauseQueue: () => void;
   onCancelQueue: () => void;
   onManualHdReview: (itemId: string) => Promise<void>;
@@ -248,6 +249,7 @@ export function ImportView({
   onFilesSelected,
   onLocalPathScan,
   onRetryItem,
+  onRemoveQueueItem,
   onTogglePauseQueue,
   onCancelQueue,
   onManualHdReview,
@@ -1186,14 +1188,14 @@ export function ImportView({
         </div>
       )}
 
-      {isSignedIn && localUnsyncedCount > 0 && (
+      {localUnsyncedCount > 0 && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-white border border-[#E4E4E7] rounded-xl text-xs">
           <div className="text-[#52525B]">
-            本机尚有{' '}
+            当前图库共有{' '}
             <span className="font-mono font-semibold text-[#09090B] tabular-nums">
               {localUnsyncedCount}
             </span>{' '}
-            条本地归档记录，可一键同步至您的云端账号。
+            条航拍记录，可将新增照片一键增量同步至 Google 在线表格。
           </div>
           <button
             type="button"
@@ -1202,7 +1204,7 @@ export function ImportView({
             className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto"
           >
             <CloudUpload className="w-3.5 h-3.5" />
-            <span>{migratingLocal ? '同步中...' : '一键同步至云端'}</span>
+            <span>{migratingLocal ? '同步至谷歌表格中...' : '一键同步至谷歌表格'}</span>
           </button>
         </div>
       )}
@@ -1578,19 +1580,31 @@ export function ImportView({
                     item.status === 'parsing' ||
                     item.status === 'recognizing' ||
                     item.status === 'saving') && (
-                    <span className="inline-flex items-center gap-2 text-xs font-medium text-[#2563EB] whitespace-nowrap">
-                      {queuePaused && item.status === 'queued' ? (
-                        <>
-                          <Pause className="w-3.5 h-3.5 text-[#D97706]" />
-                          <span className="text-[#D97706]">已暂停等待</span>
-                        </>
-                      ) : (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          <span>{item.stageLabel}</span>
-                        </>
-                      )}
-                    </span>
+                    <>
+                      <span className="inline-flex items-center gap-2 text-xs font-medium text-[#2563EB] whitespace-nowrap">
+                        {queuePaused && item.status === 'queued' ? (
+                          <>
+                            <Pause className="w-3.5 h-3.5 text-[#D97706]" />
+                            <span className="text-[#D97706]">已暂停等待</span>
+                          </>
+                        ) : (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{item.stageLabel}</span>
+                          </>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveQueueItem(item.id)}
+                        title="中止识别并从队列删除"
+                        aria-label={`删除正在识别的 ${item.fileName}`}
+                        className="px-2.5 py-1.5 text-xs font-medium text-[#71717A] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#E4E4E7] hover:border-red-200 rounded-lg transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>删除</span>
+                      </button>
+                    </>
                   )}
 
                   {item.status === 'cancelled' && (
@@ -1606,6 +1620,16 @@ export function ImportView({
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>重试</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveQueueItem(item.id)}
+                        title="从队列删除"
+                        aria-label={`删除 ${item.fileName}`}
+                        className="px-2.5 py-1.5 text-xs font-medium text-[#71717A] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#E4E4E7] hover:border-red-200 rounded-lg transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>删除</span>
                       </button>
                     </>
                   )}
@@ -1623,6 +1647,16 @@ export function ImportView({
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
                         <span>重试</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveQueueItem(item.id)}
+                        title="从队列删除"
+                        aria-label={`删除 ${item.fileName}`}
+                        className="px-2.5 py-1.5 text-xs font-medium text-[#71717A] hover:text-[#DC2626] bg-white hover:bg-red-50 border border-[#E4E4E7] hover:border-red-200 rounded-lg transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>删除</span>
                       </button>
                     </>
                   )}

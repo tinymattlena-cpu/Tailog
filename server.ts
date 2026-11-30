@@ -223,7 +223,7 @@ Rules:
 3. airline, livery: Identify the airline operator name in THIS photo; leave livery as "" (official livery is strictly populated from local official livery database, do NOT write descriptive color/appearance adjectives).
 4. confidence: "high" (every character tack-sharp and unmistakable), "medium" (slightly small/soft but all characters readable), or "low" (return "未识别" if any glyph is guesswork).
 5. recognitionNotes: 1 brief Chinese phrase (<80 chars) stating where the registration was read (never claim guesswork or partial prefixes if you returned a registration).
-6. subjectAreaPercent & isSmallSubject: Estimate integer subjectAreaPercent (1-100) for how much of the image frame area the main aircraft occupies. If the aircraft is very small and occupies <= 10% (one-tenth or less) of the image area, set isSmallSubject=true and registration="未识别".
+6. subjectAreaPercent & isSmallSubject: Estimate integer subjectAreaPercent (1-100) for how much of the image frame area the main aircraft occupies. ONLY set isSmallSubject=true when the aircraft is truly tiny (<= 10% of the image area) AND fuselage/tail characters are too small to read; if the aircraft occupies > 10% of the frame, isSmallSubject MUST be false.
 7. unreadableRegistration & unreadableReason: If the aircraft registration cannot be completely read character-by-character (e.g. severe motion blur/out-of-focus, heavy backlight silhouette, head-on nose view / direct tail-away view / belly view, occluded tail/fuselage, tiny pixelated/oblique tail characters, partial prefix only, or <=10% small subject), you MUST set unreadableRegistration=true, unreadableReason to a brief Chinese reason (<28 chars, e.g. "正机头视角无可见机号", "注册号过小模糊，无法逐字确认", "仅见前缀，后缀模糊无法分辨"), and registration="未识别".
 8. registrationSize: Return "tiny" if registration characters occupy very few pixels or look tiny/hard to resolve clearly on the airframe; otherwise "normal".`;
 
@@ -238,7 +238,7 @@ Rules:
 3. airline, livery: Exact operator name; leave livery as "" (do NOT describe colors or appearance).
 4. confidence: "high", "medium", or "low".
 5. recognitionNotes: 1 brief Chinese phrase (<80 chars) describing the exact location and visual verification cues (or why characters could not be read).
-6. subjectAreaPercent & isSmallSubject: Integer 1-100; set isSmallSubject=true and registration="未识别" if aircraft <= 10% frame area.
+6. subjectAreaPercent & isSmallSubject: Integer 1-100; ONLY set isSmallSubject=true if aircraft <= 10% frame area AND unreadable (if > 10%, isSmallSubject MUST be false).
 7. unreadableRegistration & unreadableReason: Set unreadableRegistration=true, registration="未识别", confidence="low", and unreadableReason (<28 chars Chinese) whenever any character of the registration is too small, blurry, washed out, or obscured to verify independently.
 8. registrationSize: "tiny" if registration characters occupy very few pixels or look hard to resolve; otherwise "normal".`;
 
@@ -282,9 +282,14 @@ function normalizeRecognitionOutput(raw: Record<string, unknown>): AviationRecog
       : NaN;
   const subjectAreaPercent =
     Number.isFinite(rawPct) && rawPct > 0 && rawPct <= 100 ? Math.round(rawPct) : undefined;
-  const isSmallSubject =
-    raw.isSmallSubject === true || (subjectAreaPercent !== undefined && subjectAreaPercent <= 10);
+  const hasLegibleReg = !regUncertain && regNormalized !== '未识别';
   const explicitUnreadable = raw.unreadableRegistration === true;
+  // Never treat an aircraft occupying >10% of the frame (or with a clearly read registration) as a <=10% tiny target
+  const isSmallSubject =
+    !hasLegibleReg &&
+    subjectAreaPercent !== undefined &&
+    subjectAreaPercent <= 10 &&
+    (raw.isSmallSubject === true || subjectAreaPercent <= 8);
   const unreadableRegistration =
     explicitUnreadable || isSmallSubject || selfContradictedNotes || (regUncertain && /[?*？_]/.test(regRaw));
   const unreadableReason = clampStr(
@@ -405,7 +410,8 @@ function mergeVisionWithFleetVerify(
   verified: FleetVerifyResult | null,
   capturedDate?: string
 ): AviationRecognitionOutput {
-  // Strict historical & family conflict rejection: NEVER overwrite visual model/family with conflicting DB record
+  // On family-mismatch conflict (non-historical-reuse), prefer the registry's aircraft metadata on the photo page
+  // while keeping fleetConflict=true + confidence='low' so the user can review/confirm in 1 click.
   if (verified && !verified.found && verified.conflictDetected) {
     const conflictPrefix =
       verified.conflictType === 'historical-reuse'
@@ -416,8 +422,53 @@ function mergeVisionWithFleetVerify(
     const mergedNotes = vision.recognitionNotes
       ? `${conflictNote} · ${vision.recognitionNotes}`.slice(0, 500)
       : conflictNote.slice(0, 500);
+    const preferDbFields =
+      verified.conflictType !== 'historical-reuse' &&
+      Boolean(verified.aircraftModel || verified.aircraftFamily || verified.airline || verified.icaoHex);
+    const dbModel = preferDbFields ? verified.aircraftModel || vision.aircraftModel : vision.aircraftModel;
+    const dbMfg = preferDbFields ? verified.manufacturer || vision.manufacturer : vision.manufacturer;
+    const dbIcao = preferDbFields ? verified.icaoTypeCode || vision.icaoTypeCode : vision.icaoTypeCode;
+    const dbFamily = preferDbFields
+      ? normalizeAircraftFamily(
+          verified.aircraftFamily || vision.aircraftFamily,
+          dbModel,
+          dbIcao,
+          dbMfg
+        )
+      : vision.aircraftFamily;
+
     return {
       ...vision,
+      registration: preferDbFields
+        ? clampStr(verified.registration, 32, vision.registration)
+        : vision.registration,
+      aircraftModel: clampStr(dbModel, 120, vision.aircraftModel),
+      aircraftFamily: clampStr(dbFamily, 64, vision.aircraftFamily),
+      icaoTypeCode: clampStr(dbIcao, 16, vision.icaoTypeCode),
+      manufacturer: clampStr(dbMfg, 64, vision.manufacturer),
+      airline:
+        preferDbFields && verified.airline
+          ? clampStr(verified.airline, 100, vision.airline)
+          : vision.airline,
+      builtDate:
+        preferDbFields && verified.builtDate ? clampStr(verified.builtDate, 32) : vision.builtDate,
+      firstFlightDate:
+        preferDbFields && verified.firstFlightDate
+          ? clampStr(verified.firstFlightDate, 32)
+          : vision.firstFlightDate,
+      aircraftAgeText:
+        preferDbFields && verified.aircraftAgeText
+          ? clampStr(verified.aircraftAgeText, 32)
+          : vision.aircraftAgeText,
+      msn: preferDbFields && (verified.msn || verified.cn) ? clampStr(verified.msn || verified.cn, 32) : vision.msn,
+      lineNumber:
+        preferDbFields && verified.lineNumber ? clampStr(verified.lineNumber, 24) : vision.lineNumber,
+      icaoHex: preferDbFields && verified.icaoHex ? clampStr(verified.icaoHex, 16) : vision.icaoHex,
+      engines: preferDbFields && verified.engines ? clampStr(verified.engines, 64) : vision.engines,
+      operatorIcao:
+        preferDbFields && verified.operatorIcao
+          ? clampStr(verified.operatorIcao, 16)
+          : vision.operatorIcao,
       confidence: 'low',
       fleetConflict: true,
       fleetConflictType: verified.conflictType || 'family-mismatch',
@@ -1666,6 +1717,19 @@ async function extractPreviewBufferReadOnly(
   }
 }
 
+const SKIPPED_SYSTEM_DIR_NAMES = new Set([
+  '$recycle.bin',
+  'system volume information',
+  'recovery',
+  'config.msi',
+  'msocache',
+  'node_modules',
+  '.trash',
+  '.trashes',
+  '.spotlight-v100',
+  '.fseventsd',
+]);
+
 async function walkPhotoDirectoryReadOnly(
   rootDir: string,
   recursive: boolean
@@ -1679,10 +1743,20 @@ async function walkPhotoDirectoryReadOnly(
 
   async function visit(dir: string) {
     if (results.length >= MAX_LOCAL_SCAN_FILES) return;
-    const entries = await fs.readdir(dir, { withFileTypes: true });
+    let entries: Array<import('node:fs').Dirent>;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch (err) {
+      // Skip unreadable protected OS subdirectories (e.g. $RECYCLE.BIN, System Volume Information)
+      if (dir !== rootDir) return;
+      throw err;
+    }
     for (const entry of entries) {
       if (results.length >= MAX_LOCAL_SCAN_FILES) break;
-      if (entry.name.startsWith('.')) continue;
+      const lowerName = entry.name.toLowerCase();
+      if (entry.name.startsWith('.') || entry.name.startsWith('$') || SKIPPED_SYSTEM_DIR_NAMES.has(lowerName)) {
+        continue;
+      }
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (recursive) {
@@ -2574,6 +2648,7 @@ async function startServer() {
       registration: reg,
       capturedDate,
       allowOnlineFallback: true,
+      forceOnlineRefresh: true,
     });
     const histLivery =
       !result.conflictDetected && capturedDate
@@ -2590,6 +2665,133 @@ async function startServer() {
           }
         : {}),
     });
+  });
+
+  // One-click incremental sync of newly archived photos to Google Sheets
+  const TARGET_GSHEET_ID = '1_94lSVKyTw-ecUVGws9nDTJXNuueJDRxjF1Xqq-Bi3U';
+  const TARGET_GSHEET_NAME = '工作表1';
+  app.post('/api/sync-google-sheet', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as { photos?: Array<Record<string, unknown>> };
+      const photos = Array.isArray(body.photos) ? body.photos : [];
+      if (photos.length === 0) {
+        res.status(400).json({ error: '当前图库暂无可同步的记录。' });
+        return;
+      }
+
+      const { execFile } = await import('node:child_process');
+      const { promisify } = await import('node:util');
+      const execFileAsync = promisify(execFile);
+
+      const runGsheets = async (args: string[]) => {
+        const { stdout } = await execFileAsync('gsheets', args, {
+          shell: true,
+          maxBuffer: 24 * 1024 * 1024,
+          timeout: 45_000,
+        });
+        return stdout;
+      };
+
+      // 1. Read existing rows to deduplicate by (拍摄时间 | 原始文件名)
+      const existingKeys = new Set<string>();
+      try {
+        const rawJson = await runGsheets([
+          'readonly',
+          'read',
+          TARGET_GSHEET_ID,
+          `'${TARGET_GSHEET_NAME}!A:AA'`,
+          '--json',
+        ]);
+        const parsed = JSON.parse(rawJson) as { values?: string[][] } | string[][];
+        const rows = Array.isArray(parsed) ? parsed : parsed.values || [];
+        for (let i = 1; i < rows.length; i++) {
+          const row = rows[i];
+          if (!Array.isArray(row)) continue;
+          const capTime = String(row[2] || '').trim();
+          const fileName = String(row[21] || '').trim();
+          if (capTime || fileName) {
+            existingKeys.add(`${capTime}|${fileName}`);
+          }
+        }
+      } catch {
+        // If sheet is empty or read fails, proceed cautiously
+      }
+
+      const escapeCell = (val: unknown): string => {
+        const s = String(val ?? '')
+          .replace(/[\r\n]+/g, ' ')
+          .trim();
+        return s.replace(/,/g, '\\,').replace(/\|/g, '/');
+      };
+
+      const newRows: string[] = [];
+      let skippedCount = 0;
+      for (const p of photos) {
+        const capAt = String(p.capturedAt || '').trim();
+        const fileName = String(p.fileName || '').trim();
+        const key = `${capAt}|${fileName}`;
+        if (existingKeys.has(key)) {
+          skippedCount += 1;
+          continue;
+        }
+        existingKeys.add(key);
+
+        const rowCells = [
+          p.recordStatus === 'archived' ? '正式归档' : '测试记录',
+          p.capturedDate || '',
+          capAt,
+          p.registration || '',
+          p.aircraftModel || '',
+          p.aircraftFamily || '',
+          p.icaoTypeCode || '',
+          p.manufacturer || '',
+          p.airline || '',
+          p.operatorIcao || '',
+          p.aircraftAgeText || '',
+          p.builtDate || '',
+          p.firstFlightDate || '',
+          p.msn || p.cn || '',
+          p.engines || '',
+          p.icaoHex || '',
+          p.confidence || '',
+          p.burstCount || 1,
+          p.fileFormat || '',
+          p.cameraModel || '',
+          p.lensModel || '',
+          fileName,
+          p.sourceRelativePath || '',
+          p.focalLength || '',
+          p.aperture || '',
+          p.shutterSpeed || '',
+          p.iso || '',
+        ];
+        newRows.push(rowCells.map(escapeCell).join(','));
+      }
+
+      if (newRows.length > 0) {
+        const CHUNK = 80;
+        for (let i = 0; i < newRows.length; i += CHUNK) {
+          const chunk = newRows.slice(i, i + CHUNK).join('|');
+          await runGsheets([
+            'mutate',
+            'append',
+            TARGET_GSHEET_ID,
+            `'${TARGET_GSHEET_NAME}!A1'`,
+            `"${chunk.replace(/"/g, '\\"')}"`,
+          ]);
+        }
+      }
+
+      res.json({
+        ok: true,
+        addedCount: newRows.length,
+        skippedCount,
+        sheetUrl: `https://docs.google.com/spreadsheets/d/${TARGET_GSHEET_ID}/edit`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: `同步至 Google 表格失败：${msg.slice(0, 180)}` });
+    }
   });
 
   /**

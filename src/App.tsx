@@ -64,6 +64,7 @@ import {
   isRawFormat,
   isUnrecognizedPhoto,
   normalizeAircraftFamily,
+  normalizeAirlineName,
   type AircraftPhoto,
   type EnvCheckStatus,
   type ExifMetadata,
@@ -128,7 +129,7 @@ const DEFAULT_IMPORT_SETTINGS: ImportSettings = {
   autoVerifyOnRegistryMiss: true,
   useRegistryLookup: true,
   bulkLocalOnly: false,
-  dryRunTestOnly: true,
+  dryRunTestOnly: false,
 };
 
 const DEFAULT_LOCAL_DIRECT: LocalDirectSettings = {
@@ -846,7 +847,11 @@ export default function App() {
 
   const airlines = useMemo(() => {
     return Array.from(
-      new Set(activePhotos.map((p) => p.airline).filter((a) => a && a !== '未知航司'))
+      new Set(
+        activePhotos
+          .map((p) => normalizeAirlineName(p.airline))
+          .filter((a) => a && a !== '未知航司')
+      )
     ).sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }, [activePhotos]);
 
@@ -871,11 +876,7 @@ export default function App() {
       if (filters.scope === 'ready' && doesPhotoNeedReview(p)) return false;
       if (filters.scope === 'unrecognized' && !isUnrecognizedPhoto(p)) return false;
 
-      if (filters.quickFilter === 'review') {
-        if (!doesPhotoNeedReview(p)) return false;
-      } else if (filters.quickFilter === 'ready') {
-        if (doesPhotoNeedReview(p)) return false;
-      } else if (filters.quickFilter === 'raw') {
+      if (filters.quickFilter === 'raw') {
         if (!isRawFormat(p.fileFormat)) return false;
       } else if (filters.quickFilter === 'jpg') {
         if (isRawFormat(p.fileFormat)) return false;
@@ -883,7 +884,9 @@ export default function App() {
 
       if (filters.date && p.capturedDate !== filters.date) return false;
 
-      if (filters.airline !== 'all' && p.airline !== filters.airline) return false;
+      if (filters.airline !== 'all' && normalizeAirlineName(p.airline) !== filters.airline) {
+        return false;
+      }
       if (
         filters.family !== 'all' &&
         normalizeAircraftFamily(p.aircraftFamily, p.aircraftModel, p.icaoTypeCode, p.manufacturer) !==
@@ -914,7 +917,12 @@ export default function App() {
         ]
           .join(' ')
           .toLowerCase();
-        if (!haystack.includes(q)) return false;
+        const compactQ = q.replace(/[-+_\s－—–]+/g, '');
+        const compactReg = (p.registration || '').toLowerCase().replace(/[-+_\s－—–]+/g, '');
+        const matched =
+          haystack.includes(q) ||
+          (compactQ.length >= 2 && Boolean(compactReg) && compactReg.includes(compactQ));
+        if (!matched) return false;
       }
 
       return true;
@@ -923,6 +931,9 @@ export default function App() {
     return [...list].sort((a, b) => {
       if (filters.sortBy === 'captured_asc') {
         return a.capturedAt.localeCompare(b.capturedAt);
+      }
+      if (filters.sortBy === 'created_desc') {
+        return (b.createdAtMs || 0) - (a.createdAtMs || 0);
       }
       if (filters.sortBy === 'registration_asc') {
         return a.registration.localeCompare(b.registration);
@@ -1621,6 +1632,10 @@ export default function App() {
             burstFileList: clusterFiles,
           });
 
+          if (controller.signal.aborted) {
+            throw new DOMException('Aborted', 'AbortError');
+          }
+
           await persistArchivedPhoto(
             record,
             settingsSnapshot.bulkLocalOnly ? '' : parsedWinner.hdPreviewDataUrl,
@@ -1844,6 +1859,28 @@ export default function App() {
       'info'
     );
   }, [showToast, syncRateLimitBanner]);
+
+  const handleRemoveQueueItem = useCallback(
+    (itemId: string) => {
+      pendingJobsRef.current = pendingJobsRef.current.filter((job) => job.queueItemId !== itemId);
+
+      const ctrl = activeControllersRef.current.get(itemId);
+      if (ctrl) {
+        try {
+          ctrl.abort();
+        } catch {
+          // Ignore abort exceptions
+        }
+        activeControllersRef.current.delete(itemId);
+      }
+
+      queueMapRef.current.delete(itemId);
+      retryEntriesRef.current.delete(itemId);
+      setQueue((prev) => prev.filter((item) => item.id !== itemId));
+      syncRateLimitBanner();
+    },
+    [syncRateLimitBanner]
+  );
 
   const handleManualHdReview = useCallback(
     async (queueItemId: string) => {
@@ -2572,26 +2609,53 @@ export default function App() {
   }, [showToast]);
 
   const handleMigrateLocalToCloud = useCallback(async () => {
-    if (!user || localPhotos.length === 0) return;
+    if (activePhotos.length === 0) {
+      showToast('当前图库暂无可同步的记录', 'info');
+      return;
+    }
     setMigratingLocal(true);
     try {
-      let synced = 0;
-      for (const photo of localPhotos) {
-        await savePhotoToFirestore(photo, user.uid);
-        synced += 1;
+      const payload = activePhotos.map((p) => ({
+        ...p,
+        airline: normalizeAirlineName(p.airline),
+        aircraftFamily: normalizeAircraftFamily(
+          p.aircraftFamily,
+          p.aircraftModel,
+          p.icaoTypeCode,
+          p.manufacturer
+        ),
+      }));
+      const res = await fetch('/api/sync-google-sheet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photos: payload }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        addedCount?: number;
+        skippedCount?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || '同步失败');
       }
-      await clearLocalPhotos();
-      setLocalPhotos([]);
-      showToast(`已成功将 ${synced} 条本地航拍档案同步至云端`, 'success');
+      if ((data.addedCount || 0) === 0) {
+        showToast(`Google 表格已是最新（${data.skippedCount || 0} 条记录均已同步）`, 'info');
+      } else {
+        showToast(
+          `已将 ${data.addedCount} 条新增航拍记录同步至 Google 表格（跳过 ${data.skippedCount || 0} 条已存在）`,
+          'success'
+        );
+      }
     } catch (err) {
       showToast(
-        `部分记录同步失败：${err instanceof Error ? err.message.slice(0, 100) : String(err)}`,
+        `同步至 Google 表格失败：${err instanceof Error ? err.message.slice(0, 120) : String(err)}`,
         'error'
       );
     } finally {
       setMigratingLocal(false);
     }
-  }, [user, localPhotos, showToast]);
+  }, [activePhotos, showToast]);
 
   const handleSaveEdit = useCallback(
     async (photoId: string, updates: EditablePhotoMetadata) => {
@@ -3164,10 +3228,67 @@ export default function App() {
                 engines?: string;
                 operatorIcao?: string;
                 visualCorresponds?: boolean;
+                conflictType?: 'family-mismatch' | 'historical-reuse';
+                conflictDetail?: string;
                 resolutionTrace?: string;
               } | null;
 
-              if (!data || !data.found || data.conflictDetected) {
+              if (!data) {
+                unchangedCount += 1;
+                return;
+              }
+
+              if (!data.found && data.conflictDetected) {
+                const preferDbOnConflict =
+                  data.conflictType !== 'historical-reuse' &&
+                  Boolean(data.aircraftModel || data.aircraftFamily || data.airline || data.icaoHex);
+                if (!preferDbOnConflict) {
+                  unchangedCount += 1;
+                  return;
+                }
+                const detail = data.conflictDetail || data.resolutionTrace || '机型差异';
+                const conflictResult: RecognitionResult = {
+                  registration: data.registration || photo.registration,
+                  aircraftModel: data.aircraftModel || photo.aircraftModel,
+                  aircraftFamily: data.aircraftFamily || photo.aircraftFamily,
+                  icaoTypeCode: data.icaoTypeCode || photo.icaoTypeCode,
+                  manufacturer: data.manufacturer || photo.manufacturer,
+                  airline: data.airline || photo.airline,
+                  livery: photo.livery || '',
+                  confidence: 'low',
+                  recognitionNotes: cleanConflictNotes(
+                    photo.recognitionNotes,
+                    `[机型冲突·待复核] ${detail}`
+                  ),
+                  builtDate: data.builtDate || photo.builtDate,
+                  firstFlightDate: data.firstFlightDate || photo.firstFlightDate,
+                  aircraftAgeText: data.aircraftAgeText || photo.aircraftAgeText,
+                  msn: data.msn || photo.msn,
+                  lineNumber: data.lineNumber || photo.lineNumber,
+                  icaoHex: data.icaoHex || photo.icaoHex,
+                  engines: data.engines || photo.engines,
+                  operatorIcao: data.operatorIcao || photo.operatorIcao,
+                  fleetVerified: false,
+                  fleetConflict: true,
+                  fleetConflictType: 'family-mismatch',
+                  fleetConflictDetail: detail.slice(0, 260),
+                };
+                if (user && photo.storageOrigin === 'cloud') {
+                  await updatePhotoRecognitionInFirestore(photo.id, conflictResult);
+                } else {
+                  const updatedPhoto: AircraftPhoto = {
+                    ...photo,
+                    ...conflictResult,
+                    updatedAtMs: Date.now(),
+                  };
+                  await saveLocalPhoto(updatedPhoto);
+                  updatedLocalMap.set(photo.id, updatedPhoto);
+                }
+                resolvedCount += 1;
+                return;
+              }
+
+              if (!data.found) {
                 unchangedCount += 1;
                 return;
               }
@@ -3462,7 +3583,7 @@ export default function App() {
             syncingFleetDb={syncingFleetDb}
             scanningProgress={scanningProgress}
             isSignedIn={Boolean(user)}
-            localUnsyncedCount={localPhotos.length}
+            localUnsyncedCount={activePhotos.length}
             migratingLocal={migratingLocal}
             folderSession={folderSession}
             scanningFolder={scanningFolder}
@@ -3475,6 +3596,7 @@ export default function App() {
             onFilesSelected={handleFilesSelected}
             onLocalPathScan={handleLocalPathScan}
             onRetryItem={handleRetryItem}
+            onRemoveQueueItem={handleRemoveQueueItem}
             onTogglePauseQueue={handleTogglePauseQueue}
             onCancelQueue={handleCancelQueue}
             onManualHdReview={handleManualHdReview}
@@ -3507,6 +3629,7 @@ export default function App() {
             photos={activePhotos}
             onSelectPhoto={(photo) => setSelectedPhotoId(photo.id)}
             onGoImport={() => setActiveTab('import')}
+            onBulkDeletePhotos={handleBulkDeletePhotos}
           />
         )}
 

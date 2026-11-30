@@ -68,6 +68,7 @@ export interface FleetVerifyInput {
   visualAirline?: string;
   capturedDate?: string;
   allowOnlineFallback?: boolean;
+  forceOnlineRefresh?: boolean;
 }
 
 export interface FleetVerifyResult {
@@ -686,7 +687,11 @@ function clampStr(value: unknown, maxLen: number, fallback = ''): string {
 }
 
 export function normalizeReg(raw: string): string {
-  const upper = raw.trim().toUpperCase().replace(/\s+/g, '');
+  const upper = raw
+    .trim()
+    .toUpperCase()
+    .replace(/[－—–]/g, '-')
+    .replace(/\s+/g, '');
   if (/^\d{2}\+\d{2}$/.test(upper)) {
     return upper;
   }
@@ -709,7 +714,7 @@ function canonicalizeHyphenatedReg(raw: string): string {
     return `${reg[0]}-${reg.slice(1)}`;
   }
   if (
-    /^(VH|ZK|9V|9M|HS|PK|RP|VN|VT|SU|TC|OH|OY|LN|SE|PH|OO|OE|HB|EC|EI|CS|SP|OK|HA|YR|LZ|SX|A6|A7|HZ|ET|ZS|CC|LV|PR|PP|PT|XA|XB|XC)[A-Z0-9]{2,4}$/.test(
+    /^(VH|ZK|9V|9M|9H|9A|9K|9G|9J|9L|9N|HS|PK|RP|VN|VT|SU|TC|OH|OY|LN|SE|PH|OO|OE|HB|EC|EI|CS|SP|OK|HA|YR|LZ|SX|A6|A7|A4|A9|HZ|ET|ZS|CC|LV|PR|PP|PT|XA|XB|XC|RA|RF|UR|EW|UP|UK|EP|AP|S2|S5|OM|YU|4O|4R|4X|JY|OD|CN|TS|5A|7T|5H|5Y|5N|HK|HC|HP|YV|OB|CX|TF|YL|ES|LY|T7|P4)[A-Z0-9]{2,5}$/.test(
       reg
     )
   ) {
@@ -1135,6 +1140,11 @@ function lookupDirectInLocalIndex(rawReg: string): LocalFleetRecord | null {
   if (reg === '未识别') return null;
   const exact = fleetIndex.get(reg);
   if (exact) return exact;
+  const canonical = canonicalizeHyphenatedReg(reg);
+  if (canonical !== reg) {
+    const canonExact = fleetIndex.get(canonical);
+    if (canonExact) return canonExact;
+  }
   const compact = reg.replace(/[-+]/g, '');
   const canonicalKey = compactIndex.get(compact);
   if (canonicalKey) {
@@ -2001,14 +2011,18 @@ function needsOnlineEnrichment(rec: LocalFleetRecord): boolean {
  */
 export async function lookupOnlineFreeSources(
   rawReg: string,
-  knownIcaoHex?: string
+  knownIcaoHex?: string,
+  forceRefresh = false
 ): Promise<{ record: LocalFleetRecord | null; sources: string[] }> {
-  const reg = canonicalizeHyphenatedReg(rawReg);
+  const normalizedInput = normalizeReg(rawReg);
+  const reg = canonicalizeHyphenatedReg(normalizedInput);
   if (reg === '未识别') return { record: null, sources: [] };
 
-  const cached = onlineLookupCache.get(reg);
-  if (cached && cached.expiresAt > Date.now()) {
-    return { record: cached.record, sources: cached.sources };
+  if (!forceRefresh) {
+    const cached = onlineLookupCache.get(reg);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { record: cached.record, sources: cached.sources };
+    }
   }
 
   const encoded = encodeURIComponent(reg);
@@ -2019,9 +2033,9 @@ export async function lookupOnlineFreeSources(
       : `https://hexdb.io/api/v2/aircraft?registration=${encoded}`;
 
   const [adsbData, psData, hexDbData] = await Promise.all([
-    fetchJsonWithTimeout(`https://api.adsbdb.com/v0/aircraft/${encoded}`, 2400),
-    fetchJsonWithTimeout(`https://api.planespotters.net/pub/photos/reg/${encoded}`, 2400),
-    fetchJsonWithTimeout(hexUrl, 2400),
+    fetchJsonWithTimeout(`https://api.adsbdb.com/v0/aircraft/${encoded}`, 5000),
+    fetchJsonWithTimeout(`https://api.planespotters.net/pub/photos/reg/${encoded}`, 5000),
+    fetchJsonWithTimeout(hexUrl, 5000),
   ]);
 
   const sources: string[] = [];
@@ -2173,15 +2187,20 @@ export async function lookupOnlineFreeSources(
     void persistOverlayRecord(mergedRecord);
   }
 
-  if (onlineLookupCache.size >= ONLINE_CACHE_MAX) {
-    const oldest = onlineLookupCache.keys().next().value;
-    if (oldest) onlineLookupCache.delete(oldest);
+  // Only cache positive hits for 24h; never lock out transient timeouts/misses as 24h negative cache
+  if (record) {
+    if (onlineLookupCache.size >= ONLINE_CACHE_MAX) {
+      const oldest = onlineLookupCache.keys().next().value;
+      if (oldest) onlineLookupCache.delete(oldest);
+    }
+    onlineLookupCache.set(reg, {
+      record,
+      sources,
+      expiresAt: Date.now() + ONLINE_CACHE_TTL_MS,
+    });
+  } else {
+    onlineLookupCache.delete(reg);
   }
-  onlineLookupCache.set(reg, {
-    record,
-    sources,
-    expiresAt: Date.now() + ONLINE_CACHE_TTL_MS,
-  });
 
   return { record, sources };
 }
@@ -2276,7 +2295,11 @@ export async function verifyFleetZeroAiQuota(
     let trace = baseTrace;
 
     if (allowOnline && needsOnlineEnrichment(activeRec)) {
-      const online = await lookupOnlineFreeSources(activeRec.registration, activeRec.icaoHex);
+      const online = await lookupOnlineFreeSources(
+        activeRec.registration,
+        activeRec.icaoHex,
+        Boolean(input.forceOnlineRefresh)
+      );
       if (online.record && online.sources.length > 0) {
         const postEnrichConflict = checkRecordConflicts(input, online.record);
         if (postEnrichConflict.conflict) {
@@ -2410,7 +2433,8 @@ export async function verifyFleetZeroAiQuota(
     if (allowOnline && (!exactLocal.airline || needsOnlineEnrichment(exactLocal))) {
       onlinePrimaryResult = await lookupOnlineFreeSources(
         exactLocal.registration,
-        exactLocal.icaoHex
+        exactLocal.icaoHex,
+        Boolean(input.forceOnlineRefresh)
       );
       onlinePrimaryFetched = true;
       if (onlinePrimaryResult.record) {
@@ -2541,7 +2565,8 @@ export async function verifyFleetZeroAiQuota(
     if (!onlinePrimaryFetched) {
       onlinePrimaryResult = await lookupOnlineFreeSources(
         exactLocal?.registration || canonicalPrimary,
-        exactLocal?.icaoHex
+        exactLocal?.icaoHex,
+        Boolean(input.forceOnlineRefresh)
       );
       onlinePrimaryFetched = true;
       if (onlinePrimaryResult.record) {
@@ -2609,6 +2634,36 @@ export async function verifyFleetZeroAiQuota(
   );
   if (postOnlineArbitrated) {
     return postOnlineArbitrated;
+  }
+
+  const conflictRecord = onlinePrimaryResult?.record || exactLocal;
+  if (conflictDetected && conflictType !== 'historical-reuse' && conflictRecord) {
+    const sources: string[] = [];
+    if (exactLocal) {
+      sources.push(
+        exactLocal.source === 'tar1090-db' || exactLocal.source === 'rich-db'
+          ? '本地全球机队库'
+          : '本机档案库'
+      );
+    }
+    if (onlinePrimaryResult?.sources?.length) {
+      for (const s of onlinePrimaryResult.sources) {
+        if (!sources.includes(s)) sources.push(s);
+      }
+    }
+    const rich = buildVerifyRichFields(conflictRecord, input.capturedDate);
+    return {
+      found: false,
+      registration: conflictRecord.registration,
+      ...rich,
+      sources,
+      visualCorresponds: false,
+      conflictDetected: true,
+      conflictType,
+      conflictDetail,
+      resolutionTrace: `视觉与机队库冲突（${conflictDetail || '机型差异'}），已优先保留机队库信息并标红待复核`,
+      elapsedMs: Date.now() - startedAt,
+    };
   }
 
   return {
