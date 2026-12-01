@@ -211,37 +211,59 @@ export async function scanDirectoryHandleToTree(
     };
 
     const subDirs: Array<{ name: string; handle: FileSystemDirectoryHandle }> = [];
+    const SKIPPED_SYSTEM_DIRS = new Set([
+      'system volume information',
+      '$recycle.bin',
+      'recycler',
+      'config.msi',
+      'msocache',
+      'recovery',
+      'found.000',
+    ]);
 
-    for await (const [entryName, entryHandle] of dirHandle.entries()) {
-      if (typeof entryName !== 'string' || entryName.startsWith('.')) continue;
-      if (entryHandle.kind === 'directory') {
-        subDirs.push({ name: entryName, handle: entryHandle as FileSystemDirectoryHandle });
-      } else if (entryHandle.kind === 'file' && isSupportedPhotoName(entryName)) {
-        const format = getFileExtension(entryName);
-        const relPath = relFolderPath ? `${relFolderPath}/${entryName}` : entryName;
-        node.files.push({
-          id: `fs_${relPath}`,
-          name: entryName,
-          relativePath: relPath,
-          folderPath: relFolderPath,
-          format,
-          fileHandle: entryHandle as FileSystemFileHandle,
-        });
-        discovered++;
-        if (discovered % 120 === 0) {
-          onProgress?.(discovered);
-          await yieldToMain();
+    try {
+      for await (const [entryName, entryHandle] of dirHandle.entries()) {
+        if (typeof entryName !== 'string' || entryName.startsWith('.')) continue;
+        if (entryHandle.kind === 'directory') {
+          if (SKIPPED_SYSTEM_DIRS.has(entryName.trim().toLowerCase())) continue;
+          subDirs.push({ name: entryName, handle: entryHandle as FileSystemDirectoryHandle });
+        } else if (entryHandle.kind === 'file' && isSupportedPhotoName(entryName)) {
+          const format = getFileExtension(entryName);
+          const relPath = relFolderPath ? `${relFolderPath}/${entryName}` : entryName;
+          node.files.push({
+            id: `fs_${relPath}`,
+            name: entryName,
+            relativePath: relPath,
+            folderPath: relFolderPath,
+            format,
+            fileHandle: entryHandle as FileSystemFileHandle,
+          });
+          discovered++;
+          if (discovered % 120 === 0) {
+            onProgress?.(discovered);
+            await yieldToMain();
+          }
         }
       }
+    } catch (dirErr) {
+      // 子目录因权限/只读状态/系统保护无法枚举时直接跳过，不中断整个文件夹导入
+      if (relFolderPath === '') {
+        throw dirErr;
+      }
+      console.warn('[Tailog] 跳过不可读子目录:', relFolderPath, dirErr);
     }
 
     node.files.sort(sortEntriesNatural);
 
     for (const sub of subDirs) {
       const childPath = relFolderPath ? `${relFolderPath}/${sub.name}` : sub.name;
-      const childNode = await walk(sub.handle, childPath, sub.name);
-      if (childNode.totalFileCount > 0) {
-        node.children.push(childNode);
+      try {
+        const childNode = await walk(sub.handle, childPath, sub.name);
+        if (childNode.totalFileCount > 0) {
+          node.children.push(childNode);
+        }
+      } catch (subErr) {
+        console.warn('[Tailog] 跳过受保护子目录:', childPath, subErr);
       }
     }
 

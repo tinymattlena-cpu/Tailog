@@ -130,6 +130,7 @@ const DEFAULT_IMPORT_SETTINGS: ImportSettings = {
   useRegistryLookup: true,
   bulkLocalOnly: false,
   dryRunTestOnly: false,
+  enableInvisibleTagDedupe: true,
 };
 
 const DEFAULT_LOCAL_DIRECT: LocalDirectSettings = {
@@ -155,6 +156,8 @@ const UNRECOGNIZED_BURST_MERGE_MS = 25_000;
 const INITIAL_CLOUD_CONCURRENCY = 4;
 const MAX_CLOUD_CONCURRENCY = 5;
 const MIN_CLOUD_CONCURRENCY = 1;
+const LOCAL_PREPARE_CONCURRENCY = 2; // 本地连拍优选最清晰帧独立并行路数
+const MAX_PREPARED_BUFFER = 6; // 预选帧缓冲区上限，防大图内存堆积
 const DISPATCH_STAGGER_MS = 200;
 const MAX_RATE_LIMIT_RETRIES = 5;
 const RATE_LIMIT_RETRY_DELAY_MS = 10_000;
@@ -196,6 +199,14 @@ interface ScannedPhotoEntry {
   sampleExifPreset?: Partial<ExifMetadata>;
 }
 
+interface ScoredBurstCandidate {
+  entry: ScannedPhotoEntry;
+  dHash: string;
+  sharpnessScore: number;
+  parseMs: number;
+  parsed?: ParsedPhotoArtifacts;
+}
+
 interface RecognitionBurstJob {
   jobId: string;
   queueItemId: string;
@@ -203,6 +214,7 @@ interface RecognitionBurstJob {
   settingsSnapshot: ImportSettings;
   localDirectSnapshot: LocalDirectSettings;
   rateLimitRetries?: number;
+  precomputedClusters?: Array<ScoredBurstCandidate[]>;
 }
 
 interface RecognizeCallResponse {
@@ -584,9 +596,11 @@ export default function App() {
   });
 
   const activeWorkersRef = useRef(0);
+  const activePrepareWorkersRef = useRef(0);
   const queuePausedRef = useRef(false);
   const activeControllersRef = useRef<Map<string, AbortController>>(new Map());
   const pendingJobsRef = useRef<RecognitionBurstJob[]>([]);
+  const preparedJobsRef = useRef<RecognitionBurstJob[]>([]);
   const queueMapRef = useRef<Map<string, UploadQueueItem>>(new Map());
   const retryEntriesRef = useRef<Map<string, ScannedPhotoEntry[]>>(new Map());
   const recentPassesRef = useRef<RecentPassRef[]>([]);
@@ -610,7 +624,9 @@ export default function App() {
 
   const syncRateLimitBanner = useCallback(() => {
     const remainingMs = Math.max(0, rateLimitCooldownUntilRef.current - Date.now());
-    const retryingCount = pendingJobsRef.current.filter((j) => (j.rateLimitRetries || 0) > 0).length;
+    const retryingCount =
+      pendingJobsRef.current.filter((j) => (j.rateLimitRetries || 0) > 0).length +
+      preparedJobsRef.current.filter((j) => (j.rateLimitRetries || 0) > 0).length;
     const isThrottled =
       remainingMs > 0 ||
       retryingCount > 0 ||
@@ -815,17 +831,114 @@ export default function App() {
     return hydrate(merged);
   }, [user, cloudPhotos, localPhotos]);
 
+  const recognizedTagsRef = useRef<Set<string>>(
+    (() => {
+      try {
+        localStorage.removeItem('tailog_recognized_invisible_tags_v1');
+        const raw = localStorage.getItem('tailog_recognized_invisible_tags_v2');
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) return new Set<string>(arr.filter((x) => typeof x === 'string'));
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      return new Set<string>();
+    })()
+  );
+  const [recognizedTagsVersion, setRecognizedTagsVersion] = useState(0);
+
+  const normalizeRelForTag = useCallback((p: string) => {
+    return p.replace(/\\/g, '/').replace(/^(\.\/|\/)+/, '').trim().toLowerCase();
+  }, []);
+
+  const persistRecognizedTags = useCallback((keys: string[]) => {
+    if (keys.length === 0) return;
+    let added = false;
+    for (const k of keys) {
+      if (k && !recognizedTagsRef.current.has(k)) {
+        recognizedTagsRef.current.add(k);
+        added = true;
+      }
+    }
+    if (!added) return;
+    setRecognizedTagsVersion((v) => v + 1);
+    try {
+      const arr = Array.from(recognizedTagsRef.current);
+      const trimmed = arr.length > 50000 ? arr.slice(arr.length - 50000) : arr;
+      localStorage.setItem('tailog_recognized_invisible_tags_v2', JSON.stringify(trimmed));
+    } catch {
+      // Ignore quota errors
+    }
+  }, []);
+
+  const buildPhotoTagKeys = useCallback(
+    (fileName?: string, relPath?: string, fileSizeBytes?: number): string[] => {
+      const keys: string[] = [];
+      const normName = (fileName || '').trim().toLowerCase();
+      const normRel = relPath ? normalizeRelForTag(relPath) : '';
+      // 仅记录含目录前缀的相对路径（防止不同相机目录如 201_FUJI / 203_FUJI 下同名文件跨文件夹误判）
+      if (normRel && normRel.includes('/')) {
+        keys.push(`p:${normRel}`);
+      }
+      // 文件名 + 精确字节大小组合指纹（跨父子目录导入同名文件时精准匹配且不误伤其他照片）
+      if (normName && fileSizeBytes && fileSizeBytes > 0) {
+        keys.push(`ns:${normName}#${fileSizeBytes}`);
+      }
+      return keys;
+    },
+    [normalizeRelForTag]
+  );
+
+  const isTaggedAsRecognized = useCallback(
+    (fileName: string, relPath?: string, fileSizeBytes?: number): boolean => {
+      const tagSet = recognizedTagsRef.current;
+      const normName = fileName.trim().toLowerCase();
+      const normRel = relPath ? normalizeRelForTag(relPath) : '';
+      if (normRel && normRel.includes('/') && tagSet.has(`p:${normRel}`)) return true;
+      if (normName && fileSizeBytes && fileSizeBytes > 0 && tagSet.has(`ns:${normName}#${fileSizeBytes}`)) {
+        return true;
+      }
+      return false;
+    },
+    [normalizeRelForTag]
+  );
+
   useEffect(() => {
     activePhotosRef.current = activePhotos;
-  }, [activePhotos]);
+    const keys: string[] = [];
+    for (const p of activePhotos) {
+      keys.push(...buildPhotoTagKeys(p.fileName, p.sourceRelativePath, p.fileSizeBytes));
+      if (Array.isArray(p.burstFileNames)) {
+        for (const bf of p.burstFileNames) {
+          if (!bf) continue;
+          const normBf = normalizeRelForTag(bf);
+          if (normBf.includes('/')) {
+            keys.push(`p:${normBf}`);
+          }
+        }
+      }
+    }
+    persistRecognizedTags(keys);
+  }, [activePhotos, buildPhotoTagKeys, normalizeRelForTag, persistRecognizedTags]);
 
   const archivedRelativePaths = useMemo(() => {
     const set = new Set<string>();
     for (const p of activePhotos) {
-      if (p.sourceRelativePath) set.add(p.sourceRelativePath);
+      if (p.sourceRelativePath && p.sourceRelativePath.includes('/')) {
+        set.add(p.sourceRelativePath);
+      }
+      if (Array.isArray(p.burstFileNames)) {
+        for (const bf of p.burstFileNames) {
+          if (bf && bf.includes('/')) set.add(bf);
+        }
+      }
+    }
+    for (const tag of recognizedTagsRef.current) {
+      if (tag.startsWith('p:')) set.add(tag.slice(2));
     }
     return set;
-  }, [activePhotos]);
+  }, [activePhotos, recognizedTagsVersion]);
 
   const registrationCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -1164,10 +1277,13 @@ export default function App() {
     [updateQueueItem]
   );
 
-  const processBurstJob = useCallback(
-    async (job: RecognitionBurstJob) => {
+  const prepareBurstJob = useCallback(
+    async (job: RecognitionBurstJob): Promise<RecognitionBurstJob | null> => {
       const { queueItemId, entries, settingsSnapshot, localDirectSnapshot } = job;
-      if (entries.length === 0) return;
+      if (entries.length === 0) return null;
+      if (job.precomputedClusters && job.precomputedClusters.length > 0) {
+        return job;
+      }
 
       const controller = new AbortController();
       activeControllersRef.current.set(queueItemId, controller);
@@ -1186,16 +1302,7 @@ export default function App() {
           throw new DOMException('Aborted', 'AbortError');
         }
 
-        // --- STEP 1: Sub-cluster burst group visually (dHash) & score sharpness ---
-        interface ScoredCandidate {
-          entry: ScannedPhotoEntry;
-          dHash: string;
-          sharpnessScore: number;
-          parseMs: number;
-          parsed?: ParsedPhotoArtifacts;
-        }
-
-        let clusters: Array<ScoredCandidate[]> = [];
+        let clusters: Array<ScoredBurstCandidate[]> = [];
 
         if (entries.length === 1) {
           updateQueueItem(queueItemId, {
@@ -1222,9 +1329,8 @@ export default function App() {
             ],
           ];
         } else {
-          // Multi-frame burst pass: parallel batch decode (4-way) + dHash + sharpness score
           const SCORE_BATCH = 4;
-          const scoredSlots: Array<ScoredCandidate | null> = new Array(entries.length).fill(null);
+          const scoredSlots: Array<ScoredBurstCandidate | null> = new Array(entries.length).fill(null);
           let completedFrames = 0;
 
           updateQueueItem(queueItemId, {
@@ -1271,12 +1377,11 @@ export default function App() {
             throw new DOMException('Aborted', 'AbortError');
           }
 
-          const scored = scoredSlots.filter((item): item is ScoredCandidate => item !== null);
+          const scored = scoredSlots.filter((item): item is ScoredBurstCandidate => item !== null);
           if (scored.length === 0) {
             throw new Error('该组连拍照片均无法提取有效预览图');
           }
 
-          // Same-aircraft burst clustering: never split consecutive frames within 15s (panning changes background dHash)
           for (const item of scored) {
             const lastCluster = clusters[clusters.length - 1];
             const prevItem = lastCluster && lastCluster.length > 0 ? lastCluster[lastCluster.length - 1] : null;
@@ -1295,6 +1400,79 @@ export default function App() {
           }
         }
 
+        if (controller.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+
+        updateQueueItem(queueItemId, {
+          status: 'parsing',
+          stageLabel:
+            entries.length > 1
+              ? `已优选最清晰帧 (${entries.length}→${clusters.length}) · 等待 AI 识别`
+              : '预览已就绪 · 等待 AI 识别',
+        });
+
+        return {
+          ...job,
+          precomputedClusters: clusters,
+        };
+      } catch (err) {
+        if (isAbortError(err) || controller.signal.aborted) {
+          updateQueueItem(queueItemId, {
+            status: 'cancelled',
+            stageLabel: '已取消',
+            errorMessage: undefined,
+          });
+        } else {
+          updateQueueItem(queueItemId, {
+            status: 'error',
+            stageLabel: '解析失败',
+            errorMessage: err instanceof Error ? err.message : '预览图解析失败',
+          });
+        }
+        return null;
+      } finally {
+        activeControllersRef.current.delete(queueItemId);
+      }
+    },
+    [updateQueueItem]
+  );
+
+  const processBurstJob = useCallback(
+    async (job: RecognitionBurstJob) => {
+      const { queueItemId, entries, settingsSnapshot, localDirectSnapshot } = job;
+      if (entries.length === 0) return;
+
+      const controller = new AbortController();
+      activeControllersRef.current.set(queueItemId, controller);
+
+      const isZeroQuota =
+        settingsSnapshot.engineMode === 'local-zero-quota' ||
+        settingsSnapshot.engineMode === 'local-offline';
+      const needNativeSourceForCrop =
+        (isZeroQuota ||
+          (settingsSnapshot.engineMode === 'hybrid' && !serverLocalConfiguredRef.current)) &&
+        localDirectSnapshot.enabled &&
+        settingsSnapshot.localPrecision !== 'single-fast';
+
+      try {
+        if (controller.signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+
+        // --- STEP 1: Reuse pipeline-prepared clusters (fallback to inline parse if absent) ---
+        let clusters: Array<ScoredBurstCandidate[]> = job.precomputedClusters || [];
+
+        if (clusters.length === 0) {
+          const prepared = await prepareBurstJob(job);
+          if (!prepared || !prepared.precomputedClusters || prepared.precomputedClusters.length === 0) {
+            return;
+          }
+          clusters = prepared.precomputedClusters;
+          // Re-register controller for stage 2 after prepareBurstJob's finally cleanup
+          activeControllersRef.current.set(queueItemId, controller);
+        }
+
         // --- STEP 2: Process each distinct aircraft cluster (pick ONLY single sharpest frame!) ---
         for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
           if (controller.signal.aborted) {
@@ -1302,7 +1480,7 @@ export default function App() {
           }
 
           const cluster = clusters[cIdx];
-          const scoreFramePriority = (cand: ScoredCandidate, idx: number, total: number) => {
+          const scoreFramePriority = (cand: ScoredBurstCandidate, idx: number, total: number) => {
             if (total <= 1) return cand.sharpnessScore;
             const normDistFromMid = Math.abs(idx / (total - 1) - 0.5) * 2; // 0 at mid-pass, 1 at ends
             return cand.sharpnessScore * (1 - 0.18 * normDistFromMid);
@@ -1558,6 +1736,15 @@ export default function App() {
           );
 
           if (mergeRes.merged) {
+            // 为本组所有连拍帧打上持久化的隐形已识别标记（不受 burstFileNames 上限截断）
+            const clusterTagKeys: string[] = [];
+            for (const c of cluster) {
+              clusterTagKeys.push(
+                ...buildPhotoTagKeys(c.entry.fileName, c.entry.sourceRelativePath, c.entry.fileSizeBytes)
+              );
+            }
+            persistRecognizedTags(clusterTagKeys);
+
             updateQueueItem(activeQueueId, {
               status: 'done',
               stageLabel: `同机短时连拍已合并（共 ${mergeRes.totalBurstCount || cluster.length} 张）`,
@@ -1642,6 +1829,15 @@ export default function App() {
             saveLocalOnly
           );
 
+          // 为本组所有帧打上持久化隐形已识别标记
+          const archivedClusterKeys: string[] = [];
+          for (const c of cluster) {
+            archivedClusterKeys.push(
+              ...buildPhotoTagKeys(c.entry.fileName, c.entry.sourceRelativePath, c.entry.fileSizeBytes)
+            );
+          }
+          persistRecognizedTags(archivedClusterKeys);
+
           updateQueueItem(activeQueueId, {
             status: 'done',
             stageLabel: recognized.result.isSmallSubject
@@ -1682,8 +1878,8 @@ export default function App() {
               rateLimitCooldownUntilRef.current = targetUntil;
             }
 
-            // Requeue at the front so the rate-limited photo automatically retries after cooldown
-            pendingJobsRef.current.unshift({
+            // Requeue directly into preparedJobsRef so rate-limited photo retries without re-running burst sharpness selection
+            preparedJobsRef.current.unshift({
               ...job,
               rateLimitRetries: nextAttempt,
             });
@@ -1724,13 +1920,44 @@ export default function App() {
         activeControllersRef.current.delete(queueItemId);
       }
     },
-    [persistArchivedPhoto, syncRateLimitBanner, tryMergeIntoRecentSameAircraft, updateQueueItem]
+    [persistArchivedPhoto, prepareBurstJob, syncRateLimitBanner, tryMergeIntoRecentSameAircraft, updateQueueItem]
   );
 
   const pumpJobs = useCallback(() => {
     if (queuePausedRef.current) return;
-    if (pendingJobsRef.current.length === 0) {
-      if (activeWorkersRef.current === 0 && Date.now() >= rateLimitCooldownUntilRef.current) {
+
+    // --- Pipeline Stage 1: Local burst sharpness selection (independent of cloud rate-limit & concurrency!) ---
+    while (
+      !queuePausedRef.current &&
+      activePrepareWorkersRef.current < LOCAL_PREPARE_CONCURRENCY &&
+      preparedJobsRef.current.length + activePrepareWorkersRef.current < MAX_PREPARED_BUFFER &&
+      pendingJobsRef.current.length > 0
+    ) {
+      const rawJob = pendingJobsRef.current.shift();
+      if (!rawJob) break;
+      activePrepareWorkersRef.current += 1;
+      void prepareBurstJob(rawJob)
+        .then((prepared) => {
+          if (prepared && !queuePausedRef.current) {
+            preparedJobsRef.current.push(prepared);
+          } else if (prepared && queuePausedRef.current) {
+            preparedJobsRef.current.push(prepared);
+          }
+        })
+        .finally(() => {
+          activePrepareWorkersRef.current -= 1;
+          pumpJobsRef.current();
+        });
+    }
+
+    // --- Pipeline Stage 2: AI recognition & archiving (consumes pre-selected sharp frames) ---
+    if (preparedJobsRef.current.length === 0) {
+      if (
+        pendingJobsRef.current.length === 0 &&
+        activePrepareWorkersRef.current === 0 &&
+        activeWorkersRef.current === 0 &&
+        Date.now() >= rateLimitCooldownUntilRef.current
+      ) {
         dynamicConcurrencyRef.current = INITIAL_CLOUD_CONCURRENCY;
         consecutiveSuccessRef.current = 0;
         syncRateLimitBanner();
@@ -1761,7 +1988,7 @@ export default function App() {
     while (
       !queuePausedRef.current &&
       activeWorkersRef.current < concurrency &&
-      pendingJobsRef.current.length > 0
+      preparedJobsRef.current.length > 0
     ) {
       if (!isLocalMode) {
         const sinceLast = Date.now() - lastDispatchAtRef.current;
@@ -1777,7 +2004,7 @@ export default function App() {
         lastDispatchAtRef.current = Date.now();
       }
 
-      const nextJob = pendingJobsRef.current.shift();
+      const nextJob = preparedJobsRef.current.shift();
       if (!nextJob) break;
       activeWorkersRef.current += 1;
       void processBurstJob(nextJob).finally(() => {
@@ -1786,7 +2013,7 @@ export default function App() {
       });
     }
     syncRateLimitBanner();
-  }, [processBurstJob, syncRateLimitBanner]);
+  }, [prepareBurstJob, processBurstJob, syncRateLimitBanner]);
 
   useEffect(() => {
     pumpJobsRef.current = pumpJobs;
@@ -1806,8 +2033,9 @@ export default function App() {
   }, [pumpJobs, showToast]);
 
   const handleCancelQueue = useCallback(() => {
-    const droppedPending = pendingJobsRef.current.length;
+    const droppedPending = pendingJobsRef.current.length + preparedJobsRef.current.length;
     pendingJobsRef.current = [];
+    preparedJobsRef.current = [];
     queuePausedRef.current = false;
     setQueuePaused(false);
     rateLimitCooldownUntilRef.current = 0;
@@ -1863,6 +2091,7 @@ export default function App() {
   const handleRemoveQueueItem = useCallback(
     (itemId: string) => {
       pendingJobsRef.current = pendingJobsRef.current.filter((job) => job.queueItemId !== itemId);
+      preparedJobsRef.current = preparedJobsRef.current.filter((job) => job.queueItemId !== itemId);
 
       const ctrl = activeControllersRef.current.get(itemId);
       if (ctrl) {
@@ -1985,8 +2214,23 @@ export default function App() {
 
   const enqueueScannedItems = useCallback(
     (entries: ScannedPhotoEntry[], activeSettings: ImportSettings) => {
+      let filteredEntries = entries;
+      if (activeSettings.enableInvisibleTagDedupe !== false) {
+        // 隐形已识别/归档标记过滤：自动跳过已识别或归档过的照片（含连拍同组文件），避免重复识别
+        filteredEntries = entries.filter(
+          (e) => !isTaggedAsRecognized(e.fileName, e.sourceRelativePath, e.fileSizeBytes)
+        );
+        const skippedCount = entries.length - filteredEntries.length;
+        if (skippedCount > 0) {
+          showToast(`已自动跳过 ${skippedCount} 张已识别/归档的照片`, 'info');
+        }
+        if (filteredEntries.length === 0) {
+          return;
+        }
+      }
+
       // Rule 4 + Rule 1: Sort strictly by folderKey -> cameraModel -> timestamp -> numeric sequence
-      const sorted = [...entries].sort(compareEntriesForBurst);
+      const sorted = [...filteredEntries].sort(compareEntriesForBurst);
 
       // Group consecutive shots within the SAME folder into burst passes (up to 25 frames each)
       const groups: Array<ScannedPhotoEntry[]> = [];
@@ -2063,8 +2307,23 @@ export default function App() {
 
   const handleFilesSelected = useCallback(
     async (fileList: FileList | File[]) => {
-      const allFiles = Array.from(fileList).filter((f) => f.size > 0);
-      if (allFiles.length === 0) return;
+      const rawFiles = Array.from(fileList).filter((f) => f.size > 0);
+      if (rawFiles.length === 0) return;
+
+      let allFiles = rawFiles;
+      if (settingsRef.current.enableInvisibleTagDedupe !== false) {
+        // 在读取 EXIF 之前就用隐形已识别/归档标记预过滤，重复导入文件夹秒跳不耗资源
+        allFiles = rawFiles.filter((file) => {
+          const f = file as File & { webkitRelativePath?: string; tailogRelativePath?: string };
+          const relPath = (f.tailogRelativePath || f.webkitRelativePath || f.name).replace(/\\/g, '/');
+          return !isTaggedAsRecognized(f.name, relPath, f.size);
+        });
+        const preSkippedCount = rawFiles.length - allFiles.length;
+        if (preSkippedCount > 0) {
+          showToast(`已自动跳过 ${preSkippedCount} 张已识别/归档的照片`, 'info');
+        }
+        if (allFiles.length === 0) return;
+      }
 
       setActiveTab('import');
 
@@ -2161,14 +2420,18 @@ export default function App() {
         setScanningFolder(true);
         setFolderScannedCount(0);
 
-        void saveRecentFolderHandle(handle, handle.name).then(() => {
-          setRecentFolder({
-            id: 'recent_root',
-            name: handle.name,
-            handle,
-            savedAt: Date.now(),
+        void saveRecentFolderHandle(handle, handle.name)
+          .then(() => {
+            setRecentFolder({
+              id: 'recent_root',
+              name: handle.name,
+              handle,
+              savedAt: Date.now(),
+            });
+          })
+          .catch(() => {
+            // Ignore IndexedDB handle persistence errors
           });
-        });
 
         const session = await scanDirectoryHandleToTree(handle, (count) =>
           setFolderScannedCount(count)
@@ -2186,13 +2449,20 @@ export default function App() {
       } catch (err) {
         if (!isAbortError(err)) {
           const msg = err instanceof Error ? err.message : String(err);
-          const isSecurityBlock =
+          const isFallbackNeeded =
             (err instanceof DOMException &&
-              (err.name === 'SecurityError' || err.name === 'NotAllowedError')) ||
-            /cross origin|sub frame|not allowed|system files|sensitive/i.test(msg);
-          if (isSecurityBlock) {
+              (err.name === 'SecurityError' ||
+                err.name === 'NotAllowedError' ||
+                err.name === 'NoModificationAllowedError' ||
+                err.name === 'InvalidModificationError' ||
+                err.name === 'NotReadableError' ||
+                err.name === 'InvalidStateError')) ||
+            /cross origin|sub frame|not allowed|system files|sensitive|could not be modified|underlying filesystem/i.test(
+              msg
+            );
+          if (isFallbackNeeded) {
             setFolderFallbackPrompt(
-              '浏览器拦截了当前目录的原生访问（常见于桌面/下载等系统目录或嵌入窗口），可点击右侧按钮用兼容模式打开，或直接将文件夹拖入上方卡片。'
+              '当前目录为只读介质（如写保护 SD 卡）或受系统/浏览器权限限制，原生目录接口无法直接打开。请点击右侧「兼容模式选择文件夹」按钮（支持完整读取整个文件夹及子目录），或直接将文件夹拖入上方卡片。'
             );
             return;
           }

@@ -179,6 +179,10 @@ export function LocalModelView({
   const [zhipuHdModelInput, setZhipuHdModelInput] = useState(
     visionEngineInfo?.cloudVlmHdModel || 'glm-4.6v-flash'
   );
+  const [cloudModels, setCloudModels] = useState<string[]>([]);
+  const [loadingCloudModels, setLoadingCloudModels] = useState(false);
+  const [cloudModelsHint, setCloudModelsHint] = useState('');
+  const [customCloudModelMode, setCustomCloudModelMode] = useState(false);
   const [geminiKeyInput, setGeminiKeyInput] = useState('');
   const [localBaseUrlInput, setLocalBaseUrlInput] = useState(
     visionEngineInfo?.localVlmBaseUrl || 'http://127.0.0.1:11434/v1'
@@ -319,12 +323,59 @@ export function LocalModelView({
     }
   }, []);
 
+  const fetchCloudModels = useCallback(
+    async (opts?: { apiKey?: string; baseUrl?: string; silent?: boolean }) => {
+      const targetKey = (opts?.apiKey ?? zhipuKeyInput).trim();
+      const targetBaseUrl = (opts?.baseUrl ?? zhipuBaseUrlInput).trim();
+      if (!targetKey && !visionEngineInfo?.hasCloudVlmKey) return;
+      setLoadingCloudModels(true);
+      try {
+        const res = await fetch('/api/cloud-vlm/models', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            apiKey: targetKey || undefined,
+            baseUrl: targetBaseUrl || undefined,
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          models?: string[];
+          fallback?: boolean;
+          message?: string;
+          error?: string;
+        };
+        if (res.ok && Array.isArray(data.models) && data.models.length > 0) {
+          setCloudModels(data.models);
+          setCloudModelsHint(data.message || `已拉取 ${data.models.length} 个模型`);
+          setCustomCloudModelMode(false);
+          if (!opts?.silent) {
+            onNotify(data.message || `已拉取 ${data.models.length} 个可用模型`, 'success');
+          }
+        } else if (!opts?.silent) {
+          setCloudModelsHint(data.error || '未能拉取模型列表，可手动输入');
+          onNotify(data.error || '未能拉取模型列表', 'error');
+        }
+      } catch (err) {
+        if (!opts?.silent) {
+          onNotify(err instanceof Error ? err.message : '拉取模型列表失败', 'error');
+        }
+      } finally {
+        setLoadingCloudModels(false);
+      }
+    },
+    [zhipuKeyInput, zhipuBaseUrlInput, visionEngineInfo?.hasCloudVlmKey, onNotify]
+  );
+
   useEffect(() => {
     void loadLocalRoots();
     void loadFleetStatus();
     void loadLiveryStatus();
     void checkServerHealth();
-  }, [loadLocalRoots, loadFleetStatus, loadLiveryStatus, checkServerHealth]);
+    if (visionEngineInfo?.hasCloudVlmKey) {
+      void fetchCloudModels({ silent: true });
+    }
+  }, [loadLocalRoots, loadFleetStatus, loadLiveryStatus, checkServerHealth, visionEngineInfo?.hasCloudVlmKey]);
 
   const handleSaveApiConfig = async (overrideProviders?: {
     primary?: StageApiProvider;
@@ -356,6 +407,13 @@ export function LocalModelView({
       setGeminiKeyInput('');
       await onRefreshEnv();
       await checkServerHealth();
+      if (zhipuKeyInput.trim() || visionEngineInfo?.hasCloudVlmKey) {
+        void fetchCloudModels({
+          apiKey: zhipuKeyInput.trim() || undefined,
+          baseUrl: zhipuBaseUrlInput.trim() || undefined,
+          silent: true,
+        });
+      }
       onNotify('视觉 API 与本地模型配置已保存并生效', 'success');
       void runSelfCheck();
     } catch (err) {
@@ -580,12 +638,48 @@ export function LocalModelView({
     }
   };
 
-  const describeProvider = (prov: StageApiProvider) => {
-    if (prov === 'zhipu') return `${activeCloudLabel} · ${visionEngineInfo?.cloudVlmModel || zhipuModelInput}`;
-    if (prov === 'gemini') return `Google Gemini · ${visionEngineInfo?.fastModel || 'Flash Lite'}`;
-    if (prov === 'local') return `本机模型 · ${visionEngineInfo?.localVlmModel || localModelInput}`;
-    return '自动 (Gemini 优先 → 云端 → 本机)';
+  const describeProvider = (prov: StageApiProvider, isHd = false) => {
+    if (prov === 'zhipu') {
+      const model = isHd
+        ? visionEngineInfo?.cloudVlmHdModel || zhipuHdModelInput
+        : visionEngineInfo?.cloudVlmModel || zhipuModelInput;
+      return `${activeCloudLabel} · ${model}`;
+    }
+    if (prov === 'gemini') {
+      const model = isHd
+        ? visionEngineInfo?.accurateModel || 'gemini-4-hydrogen'
+        : visionEngineInfo?.fastModel || 'Flash Lite';
+      return `Google Gemini · ${model}`;
+    }
+    if (prov === 'local') {
+      const model = isHd
+        ? visionEngineInfo?.localVlmHdModel || localHdModelInput
+        : visionEngineInfo?.localVlmModel || localModelInput;
+      return `本机模型 · ${model}`;
+    }
+    return isHd ? '自动 (Gemini 高清优先 → 云端 → 本机)' : '自动 (Gemini 优先 → 云端 → 本机)';
   };
+
+  const isKnownFreeCloudModel = (modelId: string) => {
+    const id = modelId.trim().toLowerCase();
+    if (!id) return false;
+    if (/[:\-]free$/i.test(id)) return true;
+    // 严格白名单：仅标注智谱官方明确永久免费的型号（绝不误标 glm-5.3 / flashx 等付费模型）
+    const ZHIPU_FREE_MODELS = new Set([
+      'glm-4.6v-flash',
+      'glm-4.1v-thinking-flash',
+      'glm-4v-flash',
+      'glm-4-flash',
+      'glm-4-flash-250414',
+      'glm-4.5-flash',
+      'glm-z1-flash',
+      'cogview-3-flash',
+    ]);
+    return ZHIPU_FREE_MODELS.has(id);
+  };
+
+  const formatCloudModelLabel = (modelId: string) =>
+    isKnownFreeCloudModel(modelId) ? `${modelId}（免费）` : modelId;
 
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-8 py-8 sm:py-10 space-y-6">
@@ -697,7 +791,7 @@ export function LocalModelView({
               裁剪：<strong className="text-[#09090B] font-mono">{describeProvider(stageCropProvider)}</strong>
             </span>
             <span className="text-[#52525B]">
-              高清复核：<strong className="text-[#09090B] font-mono">{describeProvider(stageHdProvider)}</strong>
+              高清复核：<strong className="text-[#09090B] font-mono">{describeProvider(stageHdProvider, true)}</strong>
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
@@ -844,15 +938,31 @@ export function LocalModelView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <label className="space-y-1 block">
-                  <span className="text-[11px] font-medium text-[#52525B]">API Key（密钥）</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#52525B]">API Key（密钥）</span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchCloudModels()}
+                      disabled={loadingCloudModels || (!zhipuKeyInput.trim() && !visionEngineInfo?.hasCloudVlmKey)}
+                      className="text-[11px] font-medium text-[#2563EB] hover:underline disabled:opacity-40 cursor-pointer flex items-center gap-1"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${loadingCloudModels ? 'animate-spin' : ''}`} />
+                      {loadingCloudModels ? '拉取中...' : '拉取可用模型'}
+                    </button>
+                  </div>
                   <input
                     type="password"
                     value={zhipuKeyInput}
                     onChange={(e) => setZhipuKeyInput(e.target.value)}
+                    onBlur={() => {
+                      if (zhipuKeyInput.trim().length >= 10) {
+                        void fetchCloudModels({ silent: true });
+                      }
+                    }}
                     placeholder={
                       visionEngineInfo?.hasCloudVlmKey
                         ? `已保存 (${visionEngineInfo.zhipuKeyMasked})，留空不变`
-                        : '粘贴 API Key'
+                        : '粘贴 API Key（失焦自动拉取模型）'
                     }
                     className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
                   />
@@ -870,25 +980,77 @@ export function LocalModelView({
                 </label>
 
                 <label className="space-y-1 block">
-                  <span className="text-[11px] font-medium text-[#52525B]">初筛快速模型 ID</span>
-                  <input
-                    type="text"
-                    value={zhipuModelInput}
-                    onChange={(e) => setZhipuModelInput(e.target.value)}
-                    placeholder="例如 glm-4.1v-thinking-flash"
-                    className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#52525B]">初筛快速模型</span>
+                    {cloudModels.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomCloudModelMode((v) => !v)}
+                        className="text-[10px] text-[#71717A] hover:text-[#09090B] cursor-pointer"
+                      >
+                        {customCloudModelMode ? '切回下拉选择' : '手动输入'}
+                      </button>
+                    )}
+                  </div>
+                  {cloudModels.length > 0 && !customCloudModelMode ? (
+                    <select
+                      value={zhipuModelInput}
+                      onChange={(e) => setZhipuModelInput(e.target.value)}
+                      className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB] cursor-pointer"
+                    >
+                      {!cloudModels.includes(zhipuModelInput) && zhipuModelInput && (
+                        <option value={zhipuModelInput}>{formatCloudModelLabel(zhipuModelInput)}（当前配置）</option>
+                      )}
+                      {cloudModels.map((m) => (
+                        <option key={m} value={m}>
+                          {formatCloudModelLabel(m)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={zhipuModelInput}
+                      onChange={(e) => setZhipuModelInput(e.target.value)}
+                      placeholder="例如 glm-4.1v-thinking-flash"
+                      className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                    />
+                  )}
                 </label>
 
                 <label className="space-y-1 block">
-                  <span className="text-[11px] font-medium text-[#52525B]">高清 / 小注册号复核模型 ID</span>
-                  <input
-                    type="text"
-                    value={zhipuHdModelInput}
-                    onChange={(e) => setZhipuHdModelInput(e.target.value)}
-                    placeholder="例如 glm-4.6v-flash"
-                    className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[#52525B]">高清 / 小注册号复核模型</span>
+                    {cloudModelsHint && (
+                      <span className="text-[10px] text-[#16A34A] truncate max-w-[160px]" title={cloudModelsHint}>
+                        {cloudModelsHint}
+                      </span>
+                    )}
+                  </div>
+                  {cloudModels.length > 0 && !customCloudModelMode ? (
+                    <select
+                      value={zhipuHdModelInput}
+                      onChange={(e) => setZhipuHdModelInput(e.target.value)}
+                      className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB] cursor-pointer"
+                    >
+                      {!cloudModels.includes(zhipuHdModelInput) && zhipuHdModelInput && (
+                        <option value={zhipuHdModelInput}>{formatCloudModelLabel(zhipuHdModelInput)}（当前配置）</option>
+                      )}
+                      {cloudModels.map((m) => (
+                        <option key={m} value={m}>
+                          {formatCloudModelLabel(m)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={zhipuHdModelInput}
+                      onChange={(e) => setZhipuHdModelInput(e.target.value)}
+                      placeholder="例如 glm-4.6v-flash"
+                      className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                    />
+                  )}
                 </label>
               </div>
 

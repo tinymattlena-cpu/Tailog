@@ -208,39 +208,38 @@ interface AviationRecognitionOutput {
   invalidRegistrationReason?: string;
 }
 
-const ANTI_HALLUCINATION_POLICY = `Strict Zero-Guessing Policy ("宁缺毋滥"):
-- Output a registration ONLY if EVERY SINGLE character is clearly and unambiguously legible pixel-by-pixel on the airframe in THIS photo.
-- STRICTLY FORBIDDEN to guess, autocomplete, or fill in uncertain characters from a partial prefix (e.g. seeing only "F-", "B-", "HB-", "N"), airline fleet memory, aircraft subtype, livery, or filename.
-- NEVER output partial prefixes, masks (like "F-????", "B-XXXX"), or a plausible aircraft you merely think fits the airline (e.g. do NOT invent Air France F-GZNP on an Airbus or distant tail you cannot read clearly).
-- If the registration text is tiny, pixelated, oblique, motion-blurred, low-contrast, occluded, or only partially legible so ANY character is uncertain, you MUST return registration="未识别", unreadableRegistration=true, confidence="low", and a concise Chinese unreadableReason (e.g. "注册号过小/倾斜模糊，无法逐字确认").`;
+const ANTI_HALLUCINATION_POLICY = `Strict Anti-Hallucination Policy:
+- ONLY output a registration if you can actually see the characters painted on the aircraft fuselage, tail fin, underwing, or nose gear door in THIS image.
+- STRICTLY FORBIDDEN to guess, invent, or fabricate a registration from the airline livery, aircraft model, or memory when no registration text is clearly visible.
+- If the photo has NO visible registration text (e.g. head-on view, pure sky/background, distant silhouette, obscured or blurred text), you MUST return registration="未识别", unreadableRegistration=true, confidence="low".
+- NEVER output partial prefixes or placeholder masks.`;
 
-const FAST_SYSTEM_INSTRUCTION = `You are a precision aviation spotting registration reader.
-Read the aircraft registration (tail number) and exact aircraft details from the photo.
+const FAST_SYSTEM_INSTRUCTION = `You are an expert aviation spotting registration reader.
+Read the aircraft registration (tail number) and aircraft details from the photo accurately without guessing.
 ${ANTI_HALLUCINATION_POLICY}
 Rules:
-1. registration: Inspect rear fuselage, underwing, nose gear door, tail, and upper fin. Uppercase ASCII letters/digits/hyphens only (format like X-XXXX, N123AB, XX-XXX). Do NOT confuse similar characters (0 vs O, 8 vs B, 5 vs S, I vs 1, 7 vs 9, 3 vs 9, 5 vs 6). If EVERY character is not clearly legible, return "未识别" with confidence "low".
-2. aircraftModel, aircraftFamily, icaoTypeCode, manufacturer: Best concise commercial/military/GA ID based strictly on the visible airframe (engines count, winglets, upper deck hump, nose/tail shape).
-3. airline, livery: Identify the airline operator name in THIS photo; leave livery as "" (official livery is strictly populated from local official livery database, do NOT write descriptive color/appearance adjectives).
-4. confidence: "high" (every character tack-sharp and unmistakable), "medium" (slightly small/soft but all characters readable), or "low" (return "未识别" if any glyph is guesswork).
-5. recognitionNotes: 1 brief Chinese phrase (<80 chars) stating where the registration was read (never claim guesswork or partial prefixes if you returned a registration).
-6. subjectAreaPercent & isSmallSubject: Estimate integer subjectAreaPercent (1-100) for how much of the image frame area the main aircraft occupies. ONLY set isSmallSubject=true when the aircraft is truly tiny (<= 10% of the image area) AND fuselage/tail characters are too small to read; if the aircraft occupies > 10% of the frame, isSmallSubject MUST be false.
-7. unreadableRegistration & unreadableReason: If the aircraft registration cannot be completely read character-by-character (e.g. severe motion blur/out-of-focus, heavy backlight silhouette, head-on nose view / direct tail-away view / belly view, occluded tail/fuselage, tiny pixelated/oblique tail characters, partial prefix only, or <=10% small subject), you MUST set unreadableRegistration=true, unreadableReason to a brief Chinese reason (<28 chars, e.g. "正机头视角无可见机号", "注册号过小模糊，无法逐字确认", "仅见前缀，后缀模糊无法分辨"), and registration="未识别".
-8. registrationSize: Return "tiny" if registration characters occupy very few pixels or look tiny/hard to resolve clearly on the airframe; otherwise "normal".`;
+1. registration: Inspect rear fuselage, underwing, nose gear door, tail, and upper fin carefully. Uppercase ASCII letters/digits/hyphens only. Watch out for similar glyphs (0 vs O, 8 vs B, 5 vs S, I vs 1, 7 vs 9, 3 vs 9, 5 vs 6). If the characters are genuinely visible and readable, output the full registration; if no registration is visible or characters cannot be read, return "未识别" with confidence "low".
+2. aircraftModel, aircraftFamily, icaoTypeCode, manufacturer: Best concise commercial/military/GA ID based on the visible airframe (engines count, winglets, upper deck hump, nose/tail shape).
+3. airline, livery: Identify the airline operator name in THIS photo; leave livery as "" (official livery is populated from local database).
+4. confidence: "high" (sharp and clear), "medium" (slightly small/soft/angled but all characters legible), or "low" (uncertain or "未识别").
+5. recognitionNotes: 1 brief Chinese phrase (<80 chars) stating where the registration was read (or why none is visible).
+6. subjectAreaPercent & isSmallSubject: Estimate integer subjectAreaPercent (1-100) for how much of the image frame area the main aircraft occupies. ONLY set isSmallSubject=true when the aircraft is truly a tiny distant dot (<= 8% of the image area) AND completely unreadable.
+7. unreadableRegistration & unreadableReason: Set unreadableRegistration=true and registration="未识别" whenever no registration text is visible or characters cannot be read.
+8. registrationSize: Return "tiny" if registration characters occupy very few pixels so an HD close-up pass would help confirm them; otherwise "normal".`;
 
 const HD_VERIFY_SYSTEM_INSTRUCTION = `You are a senior aviation spotting verifier performing a high-resolution verification pass.
 Carefully inspect the rear fuselage, underwing, nose gear doors, tail fin, engine cowling, and cockpit window frame.
 ${ANTI_HALLUCINATION_POLICY}
-Pay extreme attention to easily confused characters (B/8, D/0/O, F/E, H/N, K/X, S/5, Z/2, 1/I, G/6, 7/9, 3/9, 5/6) and verify exact aircraft subtype from visible airframe cues (number of engines, upper deck hump on 747, tail shape).
-Returning "未识别" is ALWAYS better than guessing a wrong registration!
+Pay close attention to easily confused characters (B/8, D/0/O, F/E, H/N, K/X, S/5, Z/2, 1/I, G/6, 7/9, 3/9, 5/6) and verify exact aircraft subtype from visible airframe cues.
 Rules:
-1. registration: Exact characters ACTUALLY legible pixel-by-pixel on the airframe in THIS high-res image. Uppercase ASCII letters/digits/hyphens only. Discard any earlier guess unless every single character is visually confirmed here. If ANY character cannot be read with certainty (e.g. distant/oblique/tiny A350/B777 fuselage, only prefix legible), return "未识别", unreadableRegistration=true, and confidence "low".
+1. registration: Output the full registration actually visible on the airframe in THIS high-res image (uppercase ASCII letters/digits/hyphens only). NEVER invent a registration from airline livery. If no registration is visible or characters are unreadable, return "未识别" and unreadableRegistration=true.
 2. aircraftModel, aircraftFamily, icaoTypeCode, manufacturer: Exact variant.
-3. airline, livery: Exact operator name; leave livery as "" (do NOT describe colors or appearance).
+3. airline, livery: Exact operator name; leave livery as "".
 4. confidence: "high", "medium", or "low".
-5. recognitionNotes: 1 brief Chinese phrase (<80 chars) describing the exact location and visual verification cues (or why characters could not be read).
-6. subjectAreaPercent & isSmallSubject: Integer 1-100; ONLY set isSmallSubject=true if aircraft <= 10% frame area AND unreadable (if > 10%, isSmallSubject MUST be false).
-7. unreadableRegistration & unreadableReason: Set unreadableRegistration=true, registration="未识别", confidence="low", and unreadableReason (<28 chars Chinese) whenever any character of the registration is too small, blurry, washed out, or obscured to verify independently.
-8. registrationSize: "tiny" if registration characters occupy very few pixels or look hard to resolve; otherwise "normal".`;
+5. recognitionNotes: 1 brief Chinese phrase (<80 chars) describing the exact location and visual verification cues.
+6. subjectAreaPercent & isSmallSubject: Integer 1-100; ONLY set isSmallSubject=true if aircraft <= 8% frame area AND unreadable.
+7. unreadableRegistration & unreadableReason: Set unreadableRegistration=true and registration="未识别" when no registration is visible or characters cannot be read even in this high-resolution image.
+8. registrationSize: "tiny" or "normal".`;
 
 const PLACEHOLDER_OR_UNCERTAIN_REG_RE =
   /[?*？_]|^[-A-Z0-9]{1,3}-$|^[A-Z0-9]{1,3}-?X{2,}$|^(?:UNKNOWN|NONE|NULL|NA|UNREADABLE|ILLEGIBLE|PENDING|TBC|TBD)$/i;
@@ -852,7 +851,7 @@ async function recognizeWithOpenAiVlm(params: {
   customSystemPrompt?: string;
 }): Promise<{ output: AviationRecognitionOutput; candidates: string[]; modelUsed: string }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90_000);
+  const timer = setTimeout(() => controller.abort(), 150_000);
   const isZhipu = params.baseUrl.includes('open.bigmodel.cn');
   const isAnthropic = params.baseUrl.includes('anthropic.com');
   const isOllamaLocal =
@@ -957,7 +956,7 @@ async function recognizeWithOpenAiVlm(params: {
       }
 
       let lastErr: unknown = null;
-      for (let attempt = 0; attempt < 2; attempt++) {
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const response = await fetch(endpoint, {
             method: 'POST',
@@ -965,6 +964,7 @@ async function recognizeWithOpenAiVlm(params: {
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${params.apiKey}`,
+              Connection: 'close',
             },
             body: JSON.stringify(payload),
           });
@@ -972,9 +972,17 @@ async function recognizeWithOpenAiVlm(params: {
           if (!response.ok) {
             const errText = await response.text().catch(() => '');
             const errMsg = `${params.label}请求失败 (${response.status}): ${errText.slice(0, 200)}`;
-            if (attempt === 0 && (response.status === 429 || response.status >= 500 || /1302|1305/.test(errText))) {
+            if (response.status === 429 || /1302|1305/.test(errText)) {
+              if (attempt < 2) {
+                lastErr = new GeminiRateLimitError(errMsg, RATE_LIMIT_COOLDOWN_MS);
+                await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+                continue;
+              }
+              throw new GeminiRateLimitError(errMsg, RATE_LIMIT_COOLDOWN_MS);
+            }
+            if (attempt < 2 && response.status >= 500) {
               lastErr = new Error(errMsg);
-              await new Promise((r) => setTimeout(r, 1200));
+              await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
               continue;
             }
             throw new Error(errMsg);
@@ -988,13 +996,26 @@ async function recognizeWithOpenAiVlm(params: {
           lastErr = null;
           break;
         } catch (err) {
-          lastErr = err;
-          const m = err instanceof Error ? err.message : String(err);
-          if (attempt === 0 && /fetch failed|ECONNRESET|ETIMEDOUT|socket|network/i.test(m)) {
-            await new Promise((r) => setTimeout(r, 1200));
+          const baseMsg = err instanceof Error ? err.message : String(err);
+          const causeObj = err instanceof Error ? (err as Error & { cause?: unknown }).cause : undefined;
+          const causeMsg =
+            causeObj instanceof Error
+              ? `${causeObj.message}${(causeObj as Error & { code?: string }).code ? ` (${(causeObj as Error & { code?: string }).code})` : ''}`
+              : causeObj
+                ? String(causeObj)
+                : '';
+          const detailedMsg = causeMsg && !baseMsg.includes(causeMsg) ? `${baseMsg}: ${causeMsg}` : baseMsg;
+          const wrappedErr = err instanceof GeminiRateLimitError ? err : new Error(detailedMsg);
+          lastErr = wrappedErr;
+
+          if (
+            attempt < 2 &&
+            /fetch failed|ECONNRESET|ETIMEDOUT|UND_ERR|socket|network|other side closed/i.test(detailedMsg)
+          ) {
+            await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
             continue;
           }
-          throw err;
+          throw wrappedErr;
         }
       }
       if (lastErr) throw lastErr;
@@ -2570,6 +2591,143 @@ async function startServer() {
     }
   });
 
+  // Fetch available models from Cloud VLM API (e.g. Zhipu / OpenAI-compatible /models)
+  app.post('/api/cloud-vlm/models', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const rawKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      const rawBaseUrl = typeof body.baseUrl === 'string' ? body.baseUrl.trim() : '';
+      const effectiveKey = rawKey || ZHIPU_API_KEY;
+      const effectiveBaseUrl = (rawBaseUrl || ZHIPU_BASE_URL || 'https://open.bigmodel.cn/api/paas/v4')
+        .trim()
+        .replace(/\/+$/, '');
+
+      if (!effectiveKey || effectiveKey === 'MY_ZHIPU_API_KEY') {
+        res.status(400).json({ ok: false, models: [], error: '请先输入或保存 API Key 后再拉取模型列表' });
+        return;
+      }
+      if (!/^https?:\/\/[^/\s]+/i.test(effectiveBaseUrl)) {
+        res.status(400).json({ ok: false, models: [], error: '接口地址格式无效' });
+        return;
+      }
+
+      const isZhipu = effectiveBaseUrl.includes('open.bigmodel.cn');
+      const zhipuFallbackVisionModels = [
+        'glm-4.1v-thinking-flash',
+        'glm-4.6v-flash',
+        'glm-4v-flash',
+        'glm-4.5v',
+        'glm-4v-plus-0111',
+        'glm-4v-plus',
+        'glm-4.1v-thinking-flashx',
+      ];
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      let fetchedModels: string[] = [];
+      let remoteError = '';
+
+      try {
+        const resp = await fetch(`${effectiveBaseUrl}/models`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${effectiveKey}`,
+            Accept: 'application/json',
+          },
+          signal: controller.signal,
+        });
+        const text = await resp.text();
+        if (resp.ok) {
+          const parsed = JSON.parse(text) as {
+            data?: Array<{ id?: string; name?: string }>;
+            models?: Array<{ id?: string; name?: string }>;
+          };
+          const list = Array.isArray(parsed.data)
+            ? parsed.data
+            : Array.isArray(parsed.models)
+              ? parsed.models
+              : [];
+          const seen = new Set<string>();
+          for (const item of list) {
+            const id = (typeof item.id === 'string' ? item.id : typeof item.name === 'string' ? item.name : '').trim();
+            if (id && !seen.has(id)) {
+              seen.add(id);
+              fetchedModels.push(id);
+            }
+          }
+        } else {
+          remoteError = `HTTP ${resp.status}`;
+        }
+      } catch (err) {
+        remoteError = err instanceof Error ? err.message : String(err);
+      } finally {
+        clearTimeout(timer);
+      }
+
+      // 将视觉模型（含 v / vl / vision / omni）优先排在前面；智谱平台直接过滤纯文本模型，防止误选 glm-4.6 等非视觉模型导致识图失败
+      const zhipuFreeVisionOrder = ['glm-4.6v-flash', 'glm-4.1v-thinking-flash', 'glm-4v-flash'];
+      const isVisionModel = (id: string) =>
+        /(?:^|[-_.])(?:4v|4\.1v|4\.5v|4\.6v|vl|vision|omni|gpt-4o|claude-3|claude-4|gemini)/i.test(id) ||
+        /v-flash|v-plus|v-thinking|glm-5\.3-flash/i.test(id);
+      if (fetchedModels.length > 0) {
+        if (isZhipu) {
+          fetchedModels = fetchedModels.filter((m) => isVisionModel(m));
+          const seenSet = new Set(fetchedModels.map((m) => m.toLowerCase()));
+          for (const freeM of zhipuFreeVisionOrder) {
+            if (!seenSet.has(freeM)) {
+              fetchedModels.push(freeM);
+              seenSet.add(freeM);
+            }
+          }
+        }
+        fetchedModels.sort((a, b) => {
+          const ai = zhipuFreeVisionOrder.indexOf(a.toLowerCase());
+          const bi = zhipuFreeVisionOrder.indexOf(b.toLowerCase());
+          if (ai !== -1 || bi !== -1) {
+            if (ai === -1) return 1;
+            if (bi === -1) return -1;
+            return ai - bi;
+          }
+          const av = isVisionModel(a) ? 0 : 1;
+          const bv = isVisionModel(b) ? 0 : 1;
+          if (av !== bv) return av - bv;
+          return a.localeCompare(b);
+        });
+        res.json({
+          ok: true,
+          models: fetchedModels,
+          fallback: false,
+          message: `已拉取 ${fetchedModels.length} 个可用模型`,
+        });
+        return;
+      }
+
+      if (isZhipu) {
+        res.json({
+          ok: true,
+          models: zhipuFallbackVisionModels,
+          fallback: true,
+          message: remoteError
+            ? `远端接口暂未返回列表（${remoteError}），已加载智谱常用视觉模型列表`
+            : '已加载智谱常用视觉模型列表',
+        });
+        return;
+      }
+
+      res.status(502).json({
+        ok: false,
+        models: [],
+        error: `未能拉取模型列表（${remoteError || '接口未返回模型数据'}），请检查 Key/地址或手动输入模型 ID`,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        models: [],
+        error: err instanceof Error ? err.message : '拉取模型列表失败',
+      });
+    }
+  });
+
   // Server-configured Local VLM / Ollama health & model discovery (zero user-supplied URL -> no SSRF)
   app.get('/api/local-vlm/health', async (_req: Request, res: Response) => {
     if (!activeLocalVlmBaseUrl) {
@@ -2683,9 +2841,31 @@ async function startServer() {
       const { promisify } = await import('node:util');
       const execFileAsync = promisify(execFile);
 
+      const resolveGsheetsBin = async (): Promise<{ bin: string; useShell: boolean }> => {
+        if (process.platform === 'win32') {
+          const appDataBase =
+            process.env.ANTIGRAVITY_APP_DATA_DIR ||
+            path.join(process.env.USERPROFILE || '', '.gemini', 'antigravity');
+          const binDir = path.join(appDataBase, 'plugin_data', 'gsheets', 'bin');
+          try {
+            const entries = await fs.readdir(binDir);
+            const exes = entries
+              .filter((f: string) => /^gsheets-.*\.exe$/i.test(f))
+              .sort();
+            if (exes.length > 0) {
+              return { bin: path.join(binDir, exes[exes.length - 1]), useShell: false };
+            }
+          } catch {
+            // Fall back to PATH lookup
+          }
+        }
+        return { bin: 'gsheets', useShell: process.platform !== 'win32' };
+      };
+
+      const gsheetsBin = await resolveGsheetsBin();
       const runGsheets = async (args: string[]) => {
-        const { stdout } = await execFileAsync('gsheets', args, {
-          shell: true,
+        const { stdout } = await execFileAsync(gsheetsBin.bin, args, {
+          shell: gsheetsBin.useShell,
           maxBuffer: 24 * 1024 * 1024,
           timeout: 45_000,
         });
@@ -2699,7 +2879,7 @@ async function startServer() {
           'readonly',
           'read',
           TARGET_GSHEET_ID,
-          `'${TARGET_GSHEET_NAME}!A:AA'`,
+          `${TARGET_GSHEET_NAME}!A:AA`,
           '--json',
         ]);
         const parsed = JSON.parse(rawJson) as { values?: string[][] } | string[][];
@@ -2769,15 +2949,15 @@ async function startServer() {
       }
 
       if (newRows.length > 0) {
-        const CHUNK = 80;
+        const CHUNK = 20;
         for (let i = 0; i < newRows.length; i += CHUNK) {
           const chunk = newRows.slice(i, i + CHUNK).join('|');
           await runGsheets([
             'mutate',
             'append',
             TARGET_GSHEET_ID,
-            `'${TARGET_GSHEET_NAME}!A1'`,
-            `"${chunk.replace(/"/g, '\\"')}"`,
+            `${TARGET_GSHEET_NAME}!A1`,
+            chunk,
           ]);
         }
       }
@@ -3202,10 +3382,9 @@ async function startServer() {
       }
 
       // Optional Stage 2 cropped OCR routed by stageCropProvider
+      // 注意：仅在极小目标 isSmallSubject 时才跳过；初筛低清图未读出（unreadableRegistration）时绝不跳过，必须交给局部裁剪特写和高清复核精读！
       let candidates = firstPass.candidates || [];
-      const skipFurtherRecognition = Boolean(
-        (!forceHdReview && firstPass.output.isSmallSubject) || firstPass.output.unreadableRegistration
-      );
+      const skipFurtherRecognition = Boolean(!forceHdReview && firstPass.output.isSmallSubject);
       if (
         !skipFurtherRecognition &&
         cropImageBase64 &&
@@ -3456,7 +3635,39 @@ async function startServer() {
           !finalResult.fleetConflict &&
           finalResult.registration !== '未识别'
       );
-      if (finalResult.registration !== '未识别' && !finalRegRule.valid && !bypassFormatErrorByFleetMatch) {
+
+      // 零耗时机队库硬防幻觉熔断：拦截明显编造的假注册号（机型冲突 / 编码非法 / 63万+机队库查无此机）
+      const fleetDbLoaded = getFleetDbStatus().loadedCount > 10000;
+      let hallucinationBlockedReason = '';
+      if (finalResult.registration !== '未识别') {
+        if (finalResult.fleetConflict) {
+          hallucinationBlockedReason = `原读出 ${finalResult.registration} 与机队库机型冲突，已触发防幻觉熔断`;
+        } else if (!finalRegRule.valid && !bypassFormatErrorByFleetMatch) {
+          hallucinationBlockedReason = `原读出 ${finalResult.registration} 不符合注册号编码规则，已触发防幻觉熔断`;
+        } else if (useRegistryLookup && fleetDbLoaded && !registryFound) {
+          hallucinationBlockedReason = `原读出 ${finalResult.registration} 在 63 万+ 全球机队库查无此机，已触发防幻觉熔断`;
+        }
+      }
+
+      if (hallucinationBlockedReason) {
+        finalResult = {
+          ...finalResult,
+          registration: '未识别',
+          confidence: 'low',
+          unreadableRegistration: true,
+          unreadableReason: hallucinationBlockedReason.slice(0, 80),
+          recognitionNotes: hallucinationBlockedReason,
+          fleetVerified: false,
+          fleetConflict: false,
+          fleetConflictType: undefined,
+          fleetConflictDetail: undefined,
+          invalidRegistrationFormat: undefined,
+          invalidRegistrationReason: undefined,
+        };
+        registryFound = false;
+        registrySources = [];
+        resolutionTrace = hallucinationBlockedReason;
+      } else if (finalResult.registration !== '未识别' && !finalRegRule.valid && !bypassFormatErrorByFleetMatch) {
         finalResult.invalidRegistrationFormat = true;
         finalResult.invalidRegistrationReason = finalRegRule.reason;
       } else {
@@ -3472,13 +3683,15 @@ async function startServer() {
         }
       }
 
-      const pipelineTrace = isZeroAiQuota
-        ? resolutionTrace || (isAirGappedOffline ? '纯本地识别' : '本地 + API 识别')
-        : escalatedToHd
-          ? registryFound
-            ? `${escalationReason} · 已高清 AI 复核并校准`
-            : `${escalationReason} · 已高清 AI 复核`
-          : resolutionTrace || (primarySource === 'local-vlm' ? '本地模型识别' : 'AI 视觉识别');
+      const pipelineTrace = hallucinationBlockedReason
+        ? '机队库防幻觉熔断 · 已置为未识别'
+        : isZeroAiQuota
+          ? resolutionTrace || (isAirGappedOffline ? '纯本地识别' : '本地 + API 识别')
+          : escalatedToHd
+            ? registryFound
+              ? `${escalationReason} · 已高清 AI 复核并校准`
+              : `${escalationReason} · 已高清 AI 复核`
+            : resolutionTrace || (primarySource === 'local-vlm' ? '本地模型识别' : 'AI 视觉识别');
 
       res.json({
         result: finalResult,
@@ -3514,7 +3727,20 @@ async function startServer() {
         });
         return;
       }
-      if (error instanceof GeminiRateLimitError || isGeminiRateLimitMessage(message)) {
+      const isAbortTimeout =
+        (error instanceof Error && error.name === 'AbortError') ||
+        /This operation was aborted|aborted/i.test(message);
+      const isTransientNetworkError =
+        !/ECONNREFUSED/i.test(message) &&
+        /fetch failed|ECONNRESET|ETIMEDOUT|UND_ERR|socket|other side closed/i.test(message);
+
+      if (
+        error instanceof GeminiRateLimitError ||
+        isGeminiRateLimitMessage(message) ||
+        /1302|1305|\(429\)/.test(message) ||
+        isAbortTimeout ||
+        isTransientNetworkError
+      ) {
         const retryAfterMs =
           error instanceof GeminiRateLimitError
             ? Math.min(RATE_LIMIT_COOLDOWN_MS, error.retryAfterMs)
@@ -3523,7 +3749,11 @@ async function startServer() {
         res.status(429).json({
           code: 'RATE_LIMITED',
           retryAfterMs,
-          error: '当前在线识别请求频率受限，队列将自动降速并在 10 秒后重试。',
+          error: isAbortTimeout
+            ? '云端视觉模型响应超时（排队或思考过久），队列将自动降速并在 10 秒后重试。'
+            : isTransientNetworkError
+              ? `云端网络短暂波动（${message.slice(0, 100)}），队列将自动降速并在 10 秒后重试。`
+              : '当前在线识别请求频率受限，队列将自动降速并在 10 秒后重试。',
         });
         return;
       }
@@ -3549,10 +3779,20 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Tailog] Server running on http://0.0.0.0:${PORT}`);
   });
+  httpServer.requestTimeout = 180_000;
+  httpServer.keepAliveTimeout = 65_000;
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Tailog] Unhandled Promise Rejection (prevented crash):', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[Tailog] Uncaught Exception (prevented crash):', err);
+});
 
 startServer().catch((err) => {
   console.error('[Tailog] Failed to start server:', err);

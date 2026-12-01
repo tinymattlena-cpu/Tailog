@@ -454,8 +454,8 @@ export function StatsView({ photos, onSelectPhoto, onGoImport }: StatsViewProps)
             ))}
           </div>
 
-          {/* 3-Column Pure Fleet Distributions */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* 2-Column Pure Fleet Distributions */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <RankedFleetBreakdown
               title="航空公司分布"
               rows={metrics.airlineRank}
@@ -464,11 +464,6 @@ export function StatsView({ photos, onSelectPhoto, onGoImport }: StatsViewProps)
             <RankedFleetBreakdown
               title="主流机族分布"
               rows={metrics.familyRank}
-              total={metrics.uniqueAircraft}
-            />
-            <RankedFleetBreakdown
-              title="机龄结构分布"
-              rows={metrics.ageDistribution}
               total={metrics.uniqueAircraft}
             />
           </div>

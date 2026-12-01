@@ -949,6 +949,23 @@ export function ImportView({
                     <p className="text-[11px] text-[#71717A] leading-relaxed">
                       导入超过 150 张时会自动启用，跳过高清预览图缓存并直接写入本机 IndexedDB，支持万张级外拍台账流畅归档。
                     </p>
+
+                    <div className="pt-2.5 border-t border-[#E4E4E7] space-y-1.5">
+                      <label className="flex items-center justify-between gap-2 text-xs font-medium text-[#09090B] cursor-pointer">
+                        <span>隐形防重标记（跳过已识别/归档照片）</span>
+                        <input
+                          type="checkbox"
+                          checked={settings.enableInvisibleTagDedupe !== false}
+                          onChange={(e) =>
+                            onUpdateSettings({ enableInvisibleTagDedupe: e.target.checked })
+                          }
+                          className="w-4 h-4 accent-[#2563EB] rounded cursor-pointer"
+                        />
+                      </label>
+                      <p className="text-[11px] text-[#71717A] leading-relaxed">
+                        默认开启：重复导入同一文件夹时自动跳过已识别/归档过的照片；关闭后可强制重新识别。
+                      </p>
+                    </div>
                   </div>
                 </div>
 

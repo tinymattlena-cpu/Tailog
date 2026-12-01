@@ -106,6 +106,7 @@ export interface ImportSettings {
   useRegistryLookup: boolean; // Global Local Fleet DB + free P网/ADSBdb/HexDB verification
   bulkLocalOnly: boolean; // Save directly to local IndexedDB for large batches
   dryRunTestOnly: boolean; // Recognize for testing only without writing to formal archive
+  enableInvisibleTagDedupe: boolean; // Skip already recognized/archived photos via invisible tag
 }
 
 export interface UploadQueueItem {
