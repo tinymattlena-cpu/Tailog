@@ -9,6 +9,7 @@ import {
   FolderOpen,
   HardDrive,
   Loader2,
+  Minus,
   Play,
   RefreshCw,
   Square,
@@ -47,32 +48,85 @@ function formatBytesShort(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function collectSubtreeFolderPaths(node: FolderTreeNode): string[] {
+  const paths: string[] = [node.path];
+  for (const child of node.children) {
+    paths.push(...collectSubtreeFolderPaths(child));
+  }
+  return paths;
+}
+
+function getFolderCheckState(
+  node: FolderTreeNode,
+  checkedFolderPaths: Set<string>
+): 'checked' | 'indeterminate' | 'unchecked' {
+  const subtreePaths = collectSubtreeFolderPaths(node);
+  let checkedCount = 0;
+  for (const p of subtreePaths) {
+    if (checkedFolderPaths.has(p)) checkedCount++;
+  }
+  if (checkedCount === 0) return 'unchecked';
+  if (checkedCount === subtreePaths.length) return 'checked';
+  return 'indeterminate';
+}
+
+function collectEntriesFromCheckedFolders(
+  root: FolderTreeNode,
+  checkedFolderPaths: Set<string>
+): FolderPhotoEntry[] {
+  if (checkedFolderPaths.size === 0) return [];
+  const results: FolderPhotoEntry[] = [];
+  const seen = new Set<string>();
+  const walk = (node: FolderTreeNode) => {
+    if (checkedFolderPaths.has(node.path)) {
+      for (const file of node.files) {
+        if (!seen.has(file.id)) {
+          seen.add(file.id);
+          results.push(file);
+        }
+      }
+    }
+    for (const child of node.children) {
+      walk(child);
+    }
+  };
+  walk(root);
+  return results;
+}
+
 function FolderTreeItem({
   node,
   depth,
   activePath,
   expandedPaths,
+  checkedFolderPaths,
   onToggleExpand,
   onSelectPath,
+  onToggleCheckFolder,
 }: {
   node: FolderTreeNode;
   depth: number;
   activePath: string;
   expandedPaths: Set<string>;
+  checkedFolderPaths: Set<string>;
   onToggleExpand: (path: string) => void;
   onSelectPath: (path: string) => void;
+  onToggleCheckFolder: (node: FolderTreeNode) => void;
 }) {
   const isSelected = activePath === node.path;
   const hasChildren = node.children.length > 0;
   const isExpanded = expandedPaths.has(node.path);
+  const checkState = getFolderCheckState(node, checkedFolderPaths);
 
   return (
     <div>
       <div
         className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs transition-colors cursor-pointer select-none ${
-          isSelected
-            ? 'bg-[#EFF6FF] text-[#2563EB] font-medium'
-            : 'text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#09090B]'
+          checkState === 'checked'
+            ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
+            : isSelected && checkedFolderPaths.size === 0
+              ? 'bg-[#EFF6FF] text-[#2563EB] font-medium'
+              : 'text-[#52525B] hover:bg-[#F4F4F5] hover:text-[#09090B]'
         }`}
         style={{ paddingLeft: `${8 + depth * 14}px` }}
         onClick={() => onSelectPath(node.path)}
@@ -97,7 +151,29 @@ function FolderTreeItem({
           <span className="w-4 shrink-0" />
         )}
 
-        {isSelected ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={checkState === 'checked' ? true : checkState === 'indeterminate' ? 'mixed' : false}
+          aria-label={`勾选子文件夹 ${node.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleCheckFolder(node);
+          }}
+          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+            checkState === 'checked' || checkState === 'indeterminate'
+              ? 'bg-[#2563EB] border-[#2563EB] text-white'
+              : 'bg-white border-[#D4D4D8] hover:border-[#2563EB] text-transparent'
+          }`}
+        >
+          {checkState === 'checked' ? (
+            <Check className="w-3 h-3 stroke-[2.5]" />
+          ) : checkState === 'indeterminate' ? (
+            <Minus className="w-3 h-3 stroke-[2.5]" />
+          ) : null}
+        </button>
+
+        {isSelected || checkState === 'checked' ? (
           <FolderOpen className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
         ) : (
           <Folder className="w-3.5 h-3.5 text-[#71717A] shrink-0" />
@@ -121,8 +197,10 @@ function FolderTreeItem({
               depth={depth + 1}
               activePath={activePath}
               expandedPaths={expandedPaths}
+              checkedFolderPaths={checkedFolderPaths}
               onToggleExpand={onToggleExpand}
               onSelectPath={onSelectPath}
+              onToggleCheckFolder={onToggleCheckFolder}
             />
           ))}
         </div>
@@ -302,6 +380,7 @@ export function FolderBrowserPanel({
 }: FolderBrowserPanelProps) {
   const [activePath, setActivePath] = useState<string>('');
   const [expandedPaths, setExpandedPaths] = useState<Set<string>>(() => new Set(['']));
+  const [checkedFolderPaths, setCheckedFolderPaths] = useState<Set<string>>(() => new Set());
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [visibleCount, setVisibleCount] = useState(GRID_PAGE_SIZE);
   const [isDragHover, setIsDragHover] = useState(false);
@@ -316,6 +395,7 @@ export function FolderBrowserPanel({
   useEffect(() => {
     if (!session) {
       setActivePath('');
+      setCheckedFolderPaths(new Set());
       setSelectedIds(new Set());
       setPreviewModal(null);
       return;
@@ -329,6 +409,7 @@ export function FolderBrowserPanel({
     } else {
       setActivePath('');
     }
+    setCheckedFolderPaths(new Set());
     setSelectedIds(new Set());
     setVisibleCount(GRID_PAGE_SIZE);
     setPreviewModal(null);
@@ -393,10 +474,32 @@ export function FolderBrowserPanel({
     [activeNode]
   );
 
-  const displayedFiles = useMemo(
-    () => (activeDirectFiles.length > 0 ? activeDirectFiles : activeSubtreeFiles),
-    [activeDirectFiles, activeSubtreeFiles]
+  const hasCheckedFolders = checkedFolderPaths.size > 0;
+
+  const checkedFolderEntries = useMemo(
+    () => (session ? collectEntriesFromCheckedFolders(session.tree, checkedFolderPaths) : []),
+    [session, checkedFolderPaths]
   );
+
+  const checkedFolderSummary = useMemo(() => {
+    if (!session || checkedFolderPaths.size === 0) return { count: 0, names: [] as string[] };
+    const names: string[] = [];
+    for (const p of checkedFolderPaths) {
+      const node = session.folderMap.get(p);
+      if (node && (node.files.length > 0 || node.children.length === 0)) {
+        names.push(node.path || session.rootName);
+      }
+    }
+    return {
+      count: names.length || checkedFolderPaths.size,
+      names,
+    };
+  }, [session, checkedFolderPaths]);
+
+  const displayedFiles = useMemo(() => {
+    if (hasCheckedFolders) return checkedFolderEntries;
+    return activeDirectFiles.length > 0 ? activeDirectFiles : activeSubtreeFiles;
+  }, [hasCheckedFolders, checkedFolderEntries, activeDirectFiles, activeSubtreeFiles]);
 
   const visibleFiles = useMemo(
     () => displayedFiles.slice(0, visibleCount),
@@ -424,6 +527,34 @@ export function FolderBrowserPanel({
 
   const handleSelectPath = (path: string) => {
     setActivePath(path);
+    setVisibleCount(GRID_PAGE_SIZE);
+  };
+
+  const handleToggleCheckFolder = (node: FolderTreeNode) => {
+    setCheckedFolderPaths((prev) => {
+      const next = new Set(prev);
+      const subtreePaths = collectSubtreeFolderPaths(node);
+      const allChecked = subtreePaths.every((p) => next.has(p));
+      if (allChecked) {
+        for (const p of subtreePaths) next.delete(p);
+      } else {
+        for (const p of subtreePaths) next.add(p);
+      }
+      return next;
+    });
+    setVisibleCount(GRID_PAGE_SIZE);
+  };
+
+  const handleToggleCheckAllFolders = () => {
+    if (!session) return;
+    const allPaths = collectSubtreeFolderPaths(session.tree);
+    const allChecked = allPaths.every((p) => checkedFolderPaths.has(p));
+    setCheckedFolderPaths(allChecked ? new Set() : new Set(allPaths));
+    setVisibleCount(GRID_PAGE_SIZE);
+  };
+
+  const handleClearCheckedFolders = () => {
+    setCheckedFolderPaths(new Set());
     setVisibleCount(GRID_PAGE_SIZE);
   };
 
@@ -548,14 +679,38 @@ export function FolderBrowserPanel({
       <div className="px-4 sm:px-5 py-3.5 border-b border-[#E4E4E7] bg-[#FAFAFA] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 text-xs">
           <FolderOpen className="w-4 h-4 text-[#2563EB] shrink-0" />
-          <span className="font-semibold text-[#09090B] truncate max-w-[260px]">
-            {session.rootName}
-            {activePath ? ` / ${activePath}` : ''}
-          </span>
-          <span className="text-[#D4D4D8]" aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums text-[#52525B]">
-            当前目录 {displayedFiles.length.toLocaleString()} 张
-          </span>
+          {hasCheckedFolders ? (
+            <>
+              <span
+                className="font-semibold text-[#1D4ED8] truncate max-w-[280px]"
+                title={checkedFolderSummary.names.join('、')}
+              >
+                已勾选 {checkedFolderSummary.count} 个子文件夹
+              </span>
+              <span className="text-[#D4D4D8]" aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-[#52525B]">
+                合并 {displayedFiles.length.toLocaleString()} 张
+              </span>
+              <button
+                type="button"
+                onClick={handleClearCheckedFolders}
+                className="text-[11px] text-[#71717A] hover:text-[#09090B] underline cursor-pointer"
+              >
+                取消勾选
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="font-semibold text-[#09090B] truncate max-w-[260px]">
+                {session.rootName}
+                {activePath ? ` / ${activePath}` : ''}
+              </span>
+              <span className="text-[#D4D4D8]" aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums text-[#52525B]">
+                当前目录 {displayedFiles.length.toLocaleString()} 张
+              </span>
+            </>
+          )}
           {session.totalPhotos > displayedFiles.length && (
             <>
               <span className="text-[#D4D4D8]" aria-hidden="true">·</span>
@@ -577,7 +732,7 @@ export function FolderBrowserPanel({
             ) : (
               <Square className="w-3.5 h-3.5" />
             )}
-            <span>{allDisplayedSelected ? '取消全选' : '全选本目录'}</span>
+            <span>{allDisplayedSelected ? '取消全选' : hasCheckedFolders ? '全选已勾目录' : '全选本目录'}</span>
           </button>
 
           {selectedEntries.length > 0 && (
@@ -604,14 +759,18 @@ export function FolderBrowserPanel({
               onClick={() =>
                 onRecognizeEntries(
                   displayedFiles,
-                  activePath || session.rootName
+                  hasCheckedFolders
+                    ? `已选 ${checkedFolderSummary.count} 个子文件夹`
+                    : activePath || session.rootName
                 )
               }
               className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap"
             >
               <Play className="w-3.5 h-3.5" />
               <span className="font-mono tabular-nums">
-                识别当前文件夹 ({displayedFiles.length})
+                {hasCheckedFolders
+                  ? `识别已选子文件夹 (${displayedFiles.length})`
+                  : `识别当前文件夹 (${displayedFiles.length})`}
               </span>
             </button>
           )}
@@ -664,17 +823,42 @@ export function FolderBrowserPanel({
       {/* 2-Column Split: Left Folder Tree + Right Lazy Throttled Photo Grid */}
       <div className="flex flex-col lg:flex-row min-h-[380px] max-h-[680px]">
         {/* Left Folder Tree Sidebar */}
-        <aside className="w-full lg:w-[260px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#E4E4E7] bg-[#FAFAFA]/60 p-3 overflow-y-auto max-h-[210px] lg:max-h-none">
-          <p className="px-2 pb-2 text-[11px] font-medium text-[#71717A]">
-            子文件夹结构（点击切换）
-          </p>
+        <aside className="w-full lg:w-[270px] shrink-0 border-b lg:border-b-0 lg:border-r border-[#E4E4E7] bg-[#FAFAFA]/60 p-3 overflow-y-auto max-h-[220px] lg:max-h-none">
+          <div className="px-2 pb-2 flex items-center justify-between gap-2">
+            <p className="text-[11px] font-medium text-[#71717A]">
+              子文件夹结构（可多选）
+            </p>
+            <div className="flex items-center gap-2 text-[11px]">
+              {hasCheckedFolders ? (
+                <button
+                  type="button"
+                  onClick={handleClearCheckedFolders}
+                  className="text-[#2563EB] hover:underline cursor-pointer"
+                >
+                  清空 ({checkedFolderSummary.count})
+                </button>
+              ) : (
+                session.tree.children.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleCheckAllFolders}
+                    className="text-[#71717A] hover:text-[#09090B] cursor-pointer"
+                  >
+                    全选
+                  </button>
+                )
+              )}
+            </div>
+          </div>
           <FolderTreeItem
             node={session.tree}
             depth={0}
             activePath={activePath}
             expandedPaths={expandedPaths}
+            checkedFolderPaths={checkedFolderPaths}
             onToggleExpand={toggleExpand}
             onSelectPath={handleSelectPath}
+            onToggleCheckFolder={handleToggleCheckFolder}
           />
         </aside>
 

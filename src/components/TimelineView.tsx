@@ -24,6 +24,7 @@ export function TimelineView({
 }: TimelineViewProps) {
   const [visibleDays, setVisibleDays] = useState(10);
   const [expandedDays, setExpandedDays] = useState<Record<string, boolean>>({});
+  const [selectedDate, setSelectedDate] = useState('');
   const [includeTests, setIncludeTests] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -72,19 +73,47 @@ export function TimelineView({
     });
   }, [scopedPhotos]);
 
-  const displayedGroups = useMemo(() => groups.slice(0, visibleDays), [groups, visibleDays]);
+  const filteredGroups = useMemo(() => {
+    if (!selectedDate) return groups;
+    return groups.filter((g) => g.date === selectedDate);
+  }, [groups, selectedDate]);
+
+  const nearestAvailableDate = useMemo(() => {
+    if (!selectedDate || filteredGroups.length > 0) return null;
+    const validDates = groups
+      .map((g) => g.date)
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+    if (validDates.length === 0) return groups[0]?.date ?? null;
+    const targetMs = Date.parse(`${selectedDate}T00:00:00Z`);
+    if (Number.isNaN(targetMs)) return validDates[0];
+    let best = validDates[0];
+    let bestDiff = Math.abs(Date.parse(`${best}T00:00:00Z`) - targetMs);
+    for (let i = 1; i < validDates.length; i += 1) {
+      const diff = Math.abs(Date.parse(`${validDates[i]}T00:00:00Z`) - targetMs);
+      if (diff < bestDiff) {
+        best = validDates[i];
+        bestDiff = diff;
+      }
+    }
+    return best;
+  }, [groups, selectedDate, filteredGroups.length]);
+
+  const displayedGroups = useMemo(
+    () => (selectedDate ? filteredGroups : filteredGroups.slice(0, visibleDays)),
+    [filteredGroups, selectedDate, visibleDays]
+  );
 
   const visibleOrderedIds = useMemo(() => {
     const ids: string[] = [];
     for (const group of displayedGroups) {
-      const isExpanded = Boolean(expandedDays[group.date]);
+      const isExpanded = Boolean(expandedDays[group.date]) || Boolean(selectedDate);
       const shown = isExpanded ? group.items : group.items.slice(0, 24);
       for (const item of shown) {
         ids.push(item.id);
       }
     }
     return ids;
-  }, [displayedGroups, expandedDays]);
+  }, [displayedGroups, expandedDays, selectedDate]);
 
   const visibleIndexById = useMemo(() => {
     const map = new Map<string, number>();
@@ -212,18 +241,75 @@ export function TimelineView({
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-8 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#09090B]">
             EXIF 拍摄日期时间轴
           </h1>
           <p className="mt-1.5 text-sm text-[#71717A]">
-            共跨 <span className="font-mono tabular-nums text-[#09090B]">{groups.length}</span> 个拍摄日 ·{' '}
-            {includeTests ? '当前已包含测试记录' : '仅展示正式归档记录'}
+            {selectedDate ? (
+              <>
+                已筛选日期 <span className="font-mono tabular-nums text-[#09090B]">{selectedDate}</span> ·{' '}
+                {filteredGroups[0]
+                  ? `共 ${filteredGroups[0].items.length} 张照片 · ${filteredGroups[0].uniqueRegistrations.length} 架注册号`
+                  : '当日暂无记录'}
+              </>
+            ) : (
+              <>
+                共跨 <span className="font-mono tabular-nums text-[#09090B]">{groups.length}</span> 个拍摄日 ·{' '}
+                {includeTests ? '当前已包含测试记录' : '仅展示正式归档记录'}
+              </>
+            )}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          {/* Date Picker Controls */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-white border border-[#E4E4E7] rounded-lg px-2 py-1">
+            <Calendar className="w-3.5 h-3.5 text-[#71717A] shrink-0 ml-0.5" />
+            <select
+              aria-label="选择拍摄日期"
+              value={groups.some((g) => g.date === selectedDate) ? selectedDate : ''}
+              onChange={(e) => {
+                setSelectedDate(e.target.value);
+                lastClickedIndexRef.current = null;
+              }}
+              className="text-xs font-medium text-[#09090B] bg-transparent pr-1 py-1 focus:outline-none cursor-pointer font-mono tabular-nums max-w-[210px]"
+            >
+              <option value="">全部拍摄日 ({groups.length} 天)</option>
+              {groups.map((g) => (
+                <option key={g.date} value={g.date}>
+                  {g.date} ({g.items.length} 张 · {g.uniqueRegistrations.length} 架)
+                </option>
+              ))}
+            </select>
+            <span className="h-3.5 w-px bg-[#E4E4E7]" aria-hidden="true" />
+            <input
+              type="date"
+              aria-label="按日历选择日期"
+              value={/^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ? selectedDate : ''}
+              onChange={(e) => {
+                setSelectedDate(e.target.value);
+                lastClickedIndexRef.current = null;
+              }}
+              className="text-xs font-mono tabular-nums text-[#52525B] bg-transparent py-0.5 focus:outline-none cursor-pointer"
+            />
+            {selectedDate && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDate('');
+                  lastClickedIndexRef.current = null;
+                }}
+                aria-label="清除日期筛选"
+                title="查看全部日期"
+                className="p-0.5 text-[#71717A] hover:text-[#09090B] hover:bg-[#F4F4F5] rounded transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={handleToggleSelectionMode}
@@ -328,9 +414,38 @@ export function TimelineView({
         </div>
       )}
 
+      {selectedDate && displayedGroups.length === 0 ? (
+        <div className="bg-white border border-[#E4E4E7] rounded-2xl p-10 text-center max-w-xl mx-auto">
+          <Calendar className="w-6 h-6 text-[#A1A1AA] mx-auto" />
+          <h2 className="mt-3 font-display text-base font-semibold text-[#09090B]">
+            <span className="font-mono tabular-nums">{selectedDate}</span> 暂无拍摄记录
+          </h2>
+          <p className="mt-1.5 text-xs text-[#71717A]">
+            当天没有归档的航拍照片，你可以切换其他日期或返回查看全部时间轴。
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {nearestAvailableDate && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate(nearestAvailableDate)}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors cursor-pointer font-mono tabular-nums"
+              >
+                跳转至最近拍摄日 ({nearestAvailableDate})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedDate('')}
+              className="px-4 py-2 text-xs font-medium text-[#09090B] bg-white border border-[#E4E4E7] hover:bg-[#F4F4F5] rounded-lg transition-colors cursor-pointer"
+            >
+              查看全部拍摄日
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="space-y-10">
         {displayedGroups.map((group) => {
-          const isExpanded = Boolean(expandedDays[group.date]);
+          const isExpanded = Boolean(expandedDays[group.date]) || Boolean(selectedDate);
           const shownItems = isExpanded ? group.items : group.items.slice(0, 24);
           const allDaySelected =
             group.items.length > 0 && group.items.every((item) => selectedIdSet.has(item.id));
@@ -482,15 +597,16 @@ export function TimelineView({
           );
         })}
       </div>
+      )}
 
-      {groups.length > visibleDays && (
+      {!selectedDate && filteredGroups.length > visibleDays && (
         <div className="text-center pt-2">
           <button
             type="button"
             onClick={() => setVisibleDays((prev) => prev + 10)}
             className="px-5 py-2.5 text-sm font-medium text-[#09090B] bg-white border border-[#E4E4E7] hover:bg-[#F4F4F5] rounded-lg transition-colors cursor-pointer"
           >
-            加载更多历史拍摄日（已显示 {displayedGroups.length} / {groups.length} 天）
+            加载更多历史拍摄日（已显示 {displayedGroups.length} / {filteredGroups.length} 天）
           </button>
         </div>
       )}

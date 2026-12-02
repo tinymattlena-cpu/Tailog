@@ -17,6 +17,7 @@ import {
   type EditablePhotoMetadata,
 } from './lib/firebase';
 import { validateAircraftRegistration } from './lib/registrationRules';
+import { detectAircraftInDataUrl } from './lib/localAircraftDetector';
 import {
   cacheHdPreview,
   clearLocalPhotos,
@@ -65,6 +66,8 @@ import {
   isUnrecognizedPhoto,
   normalizeAircraftFamily,
   normalizeAirlineName,
+  OTHER_FAMILY_FILTER_VALUE,
+  partitionAircraftFamilies,
   type AircraftPhoto,
   type EnvCheckStatus,
   type ExifMetadata,
@@ -131,6 +134,7 @@ const DEFAULT_IMPORT_SETTINGS: ImportSettings = {
   bulkLocalOnly: false,
   dryRunTestOnly: false,
   enableInvisibleTagDedupe: true,
+  enableLocalAircraftPrefilter: true,
 };
 
 const DEFAULT_LOCAL_DIRECT: LocalDirectSettings = {
@@ -204,6 +208,7 @@ interface ScoredBurstCandidate {
   dHash: string;
   sharpnessScore: number;
   parseMs: number;
+  thumbnailDataUrl?: string;
   parsed?: ParsedPhotoArtifacts;
 }
 
@@ -689,15 +694,6 @@ export default function App() {
       if (cfgRes && cfgRes.ok) {
         const data = (await cfgRes.json()) as VisionEngineConfig;
         setVisionEngineInfo(data);
-        if (data.localVlmModel) {
-          setLocalDirect((prev) => ({ ...prev, model: data.localVlmModel || prev.model }));
-        }
-        if (!data.hasGeminiKey && data.localVlmConfigured && !autoSwitchedLocalRef.current) {
-          autoSwitchedLocalRef.current = true;
-          setImportSettings((prev) =>
-            prev.engineMode === 'cloud-fast' ? { ...prev, engineMode: 'hybrid' } : prev
-          );
-        }
       }
       if (envRes && envRes.ok) {
         const envData = (await envRes.json()) as EnvCheckStatus;
@@ -968,17 +964,14 @@ export default function App() {
     ).sort((a, b) => a.localeCompare(b, 'zh-CN'));
   }, [activePhotos]);
 
+  const familyPartition = useMemo(
+    () => partitionAircraftFamilies(activePhotos),
+    [activePhotos]
+  );
+
   const families = useMemo(() => {
-    return Array.from(
-      new Set(
-        activePhotos
-          .map((p) =>
-            normalizeAircraftFamily(p.aircraftFamily, p.aircraftModel, p.icaoTypeCode, p.manufacturer)
-          )
-          .filter((f) => f && f !== '未分类')
-      )
-    ).sort((a, b) => a.localeCompare(b));
-  }, [activePhotos]);
+    return familyPartition.major.map((item) => item.family);
+  }, [familyPartition]);
 
   const filteredPhotos = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
@@ -1000,12 +993,18 @@ export default function App() {
       if (filters.airline !== 'all' && normalizeAirlineName(p.airline) !== filters.airline) {
         return false;
       }
-      if (
-        filters.family !== 'all' &&
-        normalizeAircraftFamily(p.aircraftFamily, p.aircraftModel, p.icaoTypeCode, p.manufacturer) !==
-          filters.family
-      ) {
-        return false;
+      if (filters.family !== 'all') {
+        const normFam = normalizeAircraftFamily(
+          p.aircraftFamily,
+          p.aircraftModel,
+          p.icaoTypeCode,
+          p.manufacturer
+        );
+        if (filters.family === OTHER_FAMILY_FILTER_VALUE) {
+          if (!familyPartition.rareSet.has(normFam)) return false;
+        } else if (normFam !== filters.family) {
+          return false;
+        }
       }
 
       if (q) {
@@ -1357,6 +1356,7 @@ export default function App() {
                     dHash: quickParsed.dHash,
                     sharpnessScore: quickParsed.sharpnessScore,
                     parseMs: quickParsed.parseMs,
+                    thumbnailDataUrl: quickParsed.thumbnailDataUrl,
                   };
                 } catch {
                   // Skip individual unreadable burst frame without failing the whole burst pass
@@ -1404,6 +1404,59 @@ export default function App() {
           throw new DOMException('Aborted', 'AbortError');
         }
 
+        // 本地轻量 AI 飞机预筛：在进入云端队列前过滤风景/人像等非飞机照片（零云端消耗）
+        if (settingsSnapshot.enableLocalAircraftPrefilter !== false && clusters.length > 0) {
+          const keptClusters: Array<ScoredBurstCandidate[]> = [];
+          let lastSkipHint = '';
+          let lastSkipMs = 0;
+          let lastSkipThumb = '';
+
+          for (const cluster of clusters) {
+            if (controller.signal.aborted) {
+              throw new DOMException('Aborted', 'AbortError');
+            }
+            // 选取该组最清晰帧的缩略图进行本地检测
+            let rep = cluster[0];
+            for (let k = 1; k < cluster.length; k++) {
+              if (cluster[k].sharpnessScore > rep.sharpnessScore) rep = cluster[k];
+            }
+            const thumbUrl = rep.parsed?.thumbnailDataUrl || rep.thumbnailDataUrl || '';
+            if (!thumbUrl) {
+              keptClusters.push(cluster);
+              continue;
+            }
+            const check = await detectAircraftInDataUrl(thumbUrl);
+            if (check.hasAircraft) {
+              keptClusters.push(cluster);
+            } else {
+              lastSkipHint = check.topLabel ? `主要目标：${check.topLabel}` : '未检测到飞机';
+              lastSkipMs = check.elapsedMs;
+              lastSkipThumb = thumbUrl;
+              // 为被预筛跳过的非飞机照片打上隐形防重标记，避免下次重复导入浪费时间
+              const skipTagKeys: string[] = [];
+              for (const c of cluster) {
+                skipTagKeys.push(
+                  ...buildPhotoTagKeys(c.entry.fileName, c.entry.sourceRelativePath, c.entry.fileSizeBytes)
+                );
+              }
+              persistRecognizedTags(skipTagKeys);
+            }
+          }
+
+          if (keptClusters.length === 0) {
+            updateQueueItem(queueItemId, {
+              status: 'done',
+              prefilterSkipped: true,
+              prefilterReason: `${lastSkipHint} · ${lastSkipMs}ms`,
+              previewUrl: lastSkipThumb || undefined,
+              stageLabel: `非飞机照已自动跳过（${lastSkipHint} · ${lastSkipMs}ms，未入库）`,
+              sourceFile: undefined,
+            });
+            return null;
+          }
+          clusters = keptClusters;
+        }
+
         updateQueueItem(queueItemId, {
           status: 'parsing',
           stageLabel:
@@ -1435,7 +1488,7 @@ export default function App() {
         activeControllersRef.current.delete(queueItemId);
       }
     },
-    [updateQueueItem]
+    [buildPhotoTagKeys, persistRecognizedTags, updateQueueItem]
   );
 
   const processBurstJob = useCallback(
@@ -3838,6 +3891,78 @@ export default function App() {
             onBulkMarkVerified={handleBulkMarkVerified}
             onBulkMoveToReview={handleBulkMoveToReview}
             onClearAllTestRecords={handleClearAllTestRecords}
+            onApplyMobileEdits={async (edits) => {
+              let updatedCount = 0;
+              let deletedCount = 0;
+              const deleteIds: string[] = [];
+              const photoMap = new Map(activePhotosRef.current.map((p) => [p.id, p]));
+
+              for (const edit of edits) {
+                const existing = photoMap.get(edit.photoId);
+                if (!existing) continue;
+                if (edit.deleted) {
+                  deleteIds.push(existing.id);
+                  deletedCount += 1;
+                  continue;
+                }
+                const nextReg = edit.registration ?? existing.registration;
+                const nextAirline = edit.airline || existing.airline;
+                const nextModel = edit.aircraftModel || existing.aircraftModel;
+                const nextFamily = edit.aircraftFamily || existing.aircraftFamily;
+                const nextIcao = edit.icaoTypeCode || existing.icaoTypeCode || '';
+                const nextMfg = edit.manufacturer || existing.manufacturer || '';
+                const nextBuilt = edit.builtDate || existing.builtDate;
+                const nextAgeText = edit.aircraftAgeText || existing.aircraftAgeText;
+                const changed =
+                  nextReg !== existing.registration ||
+                  nextAirline !== existing.airline ||
+                  nextModel !== existing.aircraftModel ||
+                  nextFamily !== existing.aircraftFamily ||
+                  nextIcao !== (existing.icaoTypeCode || '') ||
+                  nextMfg !== (existing.manufacturer || '') ||
+                  nextBuilt !== existing.builtDate ||
+                  nextAgeText !== existing.aircraftAgeText;
+                if (!changed) continue;
+
+                const updatedPhoto: AircraftPhoto = {
+                  ...existing,
+                  registration: nextReg,
+                  airline: nextAirline,
+                  aircraftModel: nextModel,
+                  aircraftFamily: nextFamily,
+                  icaoTypeCode: nextIcao,
+                  manufacturer: nextMfg,
+                  builtDate: nextBuilt,
+                  aircraftAgeText: nextAgeText,
+                  verified: true,
+                  updatedAtMs: Math.max(Date.now(), edit.updatedAtMs || 0),
+                };
+                if (existing.storageOrigin === 'cloud' && userRef.current) {
+                  await updatePhotoMetadataInFirestore(existing.id, {
+                    registration: nextReg,
+                    airline: nextAirline,
+                    aircraftModel: nextModel,
+                    aircraftFamily: nextFamily,
+                    icaoTypeCode: nextIcao,
+                    manufacturer: nextMfg,
+                    livery: existing.livery || '',
+                    airportTag: existing.airportTag || '',
+                    capturedAt: existing.capturedAt || '',
+                    capturedDate: existing.capturedDate || '',
+                    verified: true,
+                  });
+                } else {
+                  await saveLocalPhoto(updatedPhoto);
+                  setLocalPhotos((prev) => prev.map((p) => (p.id === existing.id ? updatedPhoto : p)));
+                }
+                updatedCount += 1;
+              }
+
+              if (deleteIds.length > 0) {
+                await handleBulkDeletePhotos(deleteIds);
+              }
+              return { updatedCount, deletedCount };
+            }}
           />
         )}
 

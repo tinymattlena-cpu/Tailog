@@ -19,7 +19,7 @@ const NAV_ITEMS: Array<{ id: ViewTab; label: string }> = [
   { id: 'import', label: '批量导入' },
   { id: 'timeline', label: '日期时间轴' },
   { id: 'stats', label: '机队统计' },
-  { id: 'local-model', label: '模型与 API' },
+  { id: 'local-model', label: 'API 与机队库' },
 ];
 
 export function TopBar({

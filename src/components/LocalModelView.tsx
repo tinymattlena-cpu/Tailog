@@ -45,6 +45,15 @@ const CLOUD_API_PRESETS = [
     hint: '注册即赠免费视觉额度：glm-4.1v-thinking-flash 适合初筛，glm-4.6v-flash 适合高清复核。',
   },
   {
+    id: 'gemini',
+    label: 'Google Gemini',
+    tag: 'OpenAI 兼容',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    fastModel: 'gemini-2.5-flash',
+    hdModel: 'gemini-2.5-pro',
+    hint: 'Google AI Studio 官方 OpenAI 兼容接口，填入 AIza... 密钥即可调用 Gemini 2.5 Flash / Pro 视觉模型。',
+  },
+  {
     id: 'dashscope',
     label: '阿里云百炼 Qwen-VL',
     tag: '国内稳定',
@@ -205,13 +214,13 @@ export function LocalModelView({
   const [newRootInput, setNewRootInput] = useState('');
   const [savingRoot, setSavingRoot] = useState(false);
   const [stagePrimaryProvider, setStagePrimaryProvider] = useState<StageApiProvider>(
-    visionEngineInfo?.stageProviders?.primary || 'auto-gemini-first'
+    visionEngineInfo?.stageProviders?.primary || 'zhipu'
   );
   const [stageCropProvider, setStageCropProvider] = useState<StageApiProvider>(
-    visionEngineInfo?.stageProviders?.crop || 'local'
+    visionEngineInfo?.stageProviders?.crop || 'zhipu'
   );
   const [stageHdProvider, setStageHdProvider] = useState<StageApiProvider>(
-    visionEngineInfo?.stageProviders?.hd || 'auto-gemini-first'
+    visionEngineInfo?.stageProviders?.hd || 'zhipu'
   );
   const [savingApiConfig, setSavingApiConfig] = useState(false);
 
@@ -392,13 +401,9 @@ export function LocalModelView({
           zhipuBaseUrl: zhipuBaseUrlInput.trim() || undefined,
           zhipuModel: zhipuModelInput.trim() || undefined,
           zhipuHdModel: zhipuHdModelInput.trim() || undefined,
-          geminiApiKey: geminiKeyInput.trim() || undefined,
-          localVlmBaseUrl: localBaseUrlInput.trim() || undefined,
-          localVlmModel: localModelInput.trim() || undefined,
-          localVlmHdModel: localHdModelInput.trim() || undefined,
-          stagePrimaryProvider: overrideProviders?.primary ?? stagePrimaryProvider,
-          stageCropProvider: overrideProviders?.crop ?? stageCropProvider,
-          stageHdProvider: overrideProviders?.hd ?? stageHdProvider,
+          stagePrimaryProvider: overrideProviders?.primary ?? 'zhipu',
+          stageCropProvider: overrideProviders?.crop ?? 'zhipu',
+          stageHdProvider: overrideProviders?.hd ?? 'zhipu',
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
@@ -414,7 +419,7 @@ export function LocalModelView({
           silent: true,
         });
       }
-      onNotify('视觉 API 与本地模型配置已保存并生效', 'success');
+      onNotify('云端视觉 API 配置已保存并生效', 'success');
       void runSelfCheck();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : '保存 API 配置失败', 'error');
@@ -687,10 +692,10 @@ export function LocalModelView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#09090B] [text-wrap:balance]">
-            视觉引擎、API 配置与全球机队库
+            云端视觉 API 与全球机队库
           </h1>
           <p className="mt-1.5 text-sm text-[#52525B] max-w-2xl leading-relaxed">
-            支持任意主流云端视觉 API（智谱、百炼 Qwen-VL、硅基流动、GPT-4o、Claude、Gemini 等）与本地开源引擎，配合 63 万+ 全球民航档案自动校号。
+            支持主流云端视觉 API（智谱 BigModel、Google Gemini、百炼 Qwen-VL、硅基流动、GPT-4o、Claude 等），配合 63 万+ 全球民航档案自动校号。
           </p>
         </div>
 
@@ -738,8 +743,8 @@ export function LocalModelView({
               )}
               <span>
                 {selfCheckReport.overallReady
-                  ? '环境完整度检查通过：当前选用的识别 API、本地引擎与全球机队库均已就绪'
-                  : '发现未就绪项：请按下方提示补全密钥 / 模型或调整分环节路由'}
+                  ? '环境完整度检查通过：当前云端视觉 API 与全球机队库均已就绪'
+                  : '发现未就绪项：请按下方提示补全云端 API 密钥 / 模型或同步机队库'}
               </span>
             </div>
             <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
@@ -804,95 +809,31 @@ export function LocalModelView({
             >
               云端 API：{visionEngineInfo?.hasCloudVlmKey ? `${visionEngineInfo.zhipuKeyMasked || '已填'}` : '未配置'}
             </span>
-            <span
-              className={`px-2 py-0.5 rounded-full font-medium ${
-                serverHealth?.reachable || directProbe?.reachable
-                  ? 'bg-emerald-50 text-[#15803D] border border-emerald-200'
-                  : 'bg-[#F4F4F5] text-[#71717A]'
-              }`}
-            >
-              本机模型：{serverHealth?.reachable || directProbe?.reachable ? '在线' : '未运行'}
-            </span>
-            {visionEngineInfo?.hasDirectGeminiKey && (
-              <span className="px-2 py-0.5 rounded-full font-medium bg-blue-50 text-[#1D4ED8] border border-blue-200">
-                Gemini {visionEngineInfo.geminiKeyMasked}
-              </span>
-            )}
           </div>
         </div>
 
-        {/* Step 1: Primary Mode (One-click presets) */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Cloud Vision API Configuration */}
+        <div className="space-y-3 pt-1">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <h2 className="font-display text-sm font-semibold text-[#09090B]">
-              第一步 · 选择运行方式（想省心推荐直接点「全云端视觉识别」）
+              云端视觉 API 配置（支持智谱 / Google Gemini / 百炼 / 硅基流动 / OpenAI 兼容 / Anthropic）
             </h2>
-            <div className="flex flex-wrap gap-1.5 text-[11px]">
-              <button
-                type="button"
-                disabled={savingApiConfig}
-                onClick={() => void applyAllThreeStages('zhipu', 'cloud-fast', activeCloudLabel)}
-                className="px-2.5 py-1 font-medium text-[#1D4ED8] bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
-              >
-                全流程固定用「{activeCloudLabel}」
-              </button>
-              <button
-                type="button"
-                disabled={savingApiConfig}
-                onClick={() => void applyAllThreeStages('local', 'local-zero-quota', '纯本机模型')}
-                className="px-2.5 py-1 font-medium text-[#52525B] bg-[#F4F4F5] hover:bg-[#E4E4E7] rounded-md transition-colors cursor-pointer"
-              >
-                全流程固定用「本机模型」
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={savingApiConfig}
+              onClick={() => void applyAllThreeStages('zhipu', 'cloud-fast', activeCloudLabel)}
+              className="px-5 py-2 text-xs font-medium text-white bg-[#09090B] hover:bg-[#27272A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer shrink-0"
+            >
+              {savingApiConfig ? '保存与检测中...' : '保存云端 API 配置并自检'}
+            </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {(
-              [
-                { value: 'cloud-fast', title: '全云端视觉识别', desc: '最快最准，直接使用上方选定的云端 API' },
-                { value: 'hybrid', title: '本机 + 云端混合', desc: '本机先初筛，遇难片自动由云端高清兜底' },
-                { value: 'local-zero-quota', title: '仅本机 + 查号联网', desc: '零云端 AI 消耗，仅联网查 P网/ADSBdb' },
-                { value: 'local-offline', title: '100% 断网离线', desc: '纯本机视觉模型 + 本地 63 万民航双库' },
-              ] as const
-            ).map((item) => {
-              const active = engineMode === item.value;
-              return (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => {
-                    onUpdateEngineMode(item.value);
-                    onNotify(`已切换默认运行方式为「${item.title}」`, 'success');
-                  }}
-                  className={`text-left p-3 rounded-lg border transition-colors cursor-pointer ${
-                    active
-                      ? 'border-[#2563EB] bg-[#EFF6FF]'
-                      : 'border-[#E4E4E7] bg-white hover:border-[#D4D4D8]'
-                  }`}
-                >
-                  <div className={`text-xs font-semibold ${active ? 'text-[#1D4ED8]' : 'text-[#09090B]'}`}>
-                    {item.title}
-                  </div>
-                  <div className="text-[11px] text-[#71717A] mt-0.5 leading-snug">{item.desc}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Step 2: Clean 2-Card Split (Cloud Vision API vs Local VLM Engine) */}
-        <div className="space-y-3 pt-2 border-t border-[#F4F4F5]">
-          <h2 className="font-display text-sm font-semibold text-[#09090B]">
-            第二步 · 配置您的视觉模型接口（支持主流云端 API 与本地部署）
-          </h2>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Cloud Provider Card (7 cols) */}
-            <div className="lg:col-span-7 bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl p-4 space-y-3.5">
+          <div className="grid grid-cols-1 gap-4">
+            {/* Cloud Provider Card (full width) */}
+            <div className="bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl p-4 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#09090B]">
-                  A. 云端视觉 API（支持 OpenAI 兼容 / Anthropic / 智谱 / 百炼）
+                  云端视觉服务商预设与模型选择
                 </span>
                 <span className="text-[11px] font-medium text-[#2563EB]">{activeCloudLabel}</span>
               </div>
@@ -1053,268 +994,7 @@ export function LocalModelView({
                   )}
                 </label>
               </div>
-
-              {/* Optional Gemini Secondary Channel */}
-              <div className="pt-2 border-t border-[#E4E4E7]">
-                <div className="flex items-center justify-between text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setShowGeminiConfig((v) => !v)}
-                    className="font-medium text-[#52525B] hover:text-[#09090B] cursor-pointer flex items-center gap-1.5"
-                  >
-                    <span>Google Gemini 专属通道（可选，内置免费额度防超锁）</span>
-                    <span className="text-[11px] text-[#2563EB]">
-                      {showGeminiConfig ? '收起' : '展开填 Key'}
-                    </span>
-                  </button>
-                  {visionEngineInfo?.hasDirectGeminiKey && (
-                    <span className="font-mono text-[11px] text-[#16A34A]">
-                      已配置 {visionEngineInfo.geminiKeyMasked}
-                    </span>
-                  )}
-                </div>
-                {showGeminiConfig && (
-                  <div className="mt-2.5 flex flex-col sm:flex-row sm:items-center gap-2 text-xs">
-                    <input
-                      type="password"
-                      value={geminiKeyInput}
-                      onChange={(e) => setGeminiKeyInput(e.target.value)}
-                      placeholder={
-                        visionEngineInfo?.hasDirectGeminiKey
-                          ? `已配置 (${visionEngineInfo.geminiKeyMasked})，留空保留原密钥`
-                          : '粘贴 Google Gemini API Key (AIza / AQ...)'
-                      }
-                      className="flex-1 px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                    />
-                    <span className="text-[11px] text-[#71717A] shrink-0">
-                      达每日安全上限自动切回上方云端 API
-                    </span>
-                  </div>
-                )}
-              </div>
             </div>
-
-            {/* Local Engine Card (5 cols) */}
-            <div className="lg:col-span-5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl p-4 space-y-3.5 flex flex-col justify-between">
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[#09090B]">
-                    B. 本地视觉引擎（无需账号 · 离线可用）
-                  </span>
-                  <div className="flex gap-1">
-                    {LOCAL_ENGINE_PRESETS.map((lp) => {
-                      const active =
-                        localBaseUrlInput.replace(/\/+$/, '') === lp.baseUrl;
-                      return (
-                        <button
-                          key={lp.id}
-                          type="button"
-                          onClick={() => {
-                            setLocalBaseUrlInput(lp.baseUrl);
-                            setLocalModelInput(lp.fastModel);
-                            setLocalHdModelInput(lp.hdModel);
-                            onUpdateLocalDirect({ port: lp.port, model: lp.fastModel });
-                          }}
-                          className={`px-2 py-0.5 text-[10px] font-medium rounded border cursor-pointer ${
-                            active
-                              ? 'bg-[#2563EB] border-[#2563EB] text-white'
-                              : 'bg-white border-[#E4E4E7] text-[#52525B] hover:border-[#2563EB]'
-                          }`}
-                        >
-                          {lp.label.split(' ')[0]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-2.5 text-xs">
-                  <label className="space-y-1 block">
-                    <span className="text-[11px] font-medium text-[#52525B]">本机服务地址 (Base URL)</span>
-                    <input
-                      type="text"
-                      value={localBaseUrlInput}
-                      onChange={(e) => setLocalBaseUrlInput(e.target.value)}
-                      placeholder="http://127.0.0.1:11434/v1"
-                      className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                    />
-                  </label>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] font-medium text-[#52525B]">本机初筛模型</span>
-                      <input
-                        type="text"
-                        list="taillog-local-models"
-                        value={localModelInput}
-                        onChange={(e) => {
-                          setLocalModelInput(e.target.value);
-                          onUpdateLocalDirect({ model: e.target.value });
-                        }}
-                        placeholder="qwen3-vl:8b"
-                        className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                      />
-                    </label>
-                    <label className="space-y-1 block">
-                      <span className="text-[11px] font-medium text-[#52525B]">本机复核模型</span>
-                      <input
-                        type="text"
-                        list="taillog-local-models"
-                        value={localHdModelInput}
-                        onChange={(e) => setLocalHdModelInput(e.target.value)}
-                        placeholder="qwen3-vl:8b"
-                        className="w-full px-3 py-1.5 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                      />
-                    </label>
-                    <datalist id="taillog-local-models">
-                      {detectedModels.map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                  </div>
-                </div>
-
-                {/* Live Local Connection & Quick Probe */}
-                <div className="bg-white border border-[#E4E4E7] rounded-lg p-3 space-y-2 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="font-medium text-[#09090B]">
-                        {serverHealth?.reachable
-                          ? `已连通 ${serverHealth.configuredModel}`
-                          : directProbe?.reachable
-                            ? `已直连 (${directProbe.latencyMs}ms)`
-                            : '未检测到本地推理服务'}
-                      </div>
-                      {(directProbe?.models.length || serverHealth?.availableModels.length) ? (
-                        <div className="text-[11px] text-[#71717A] font-mono truncate max-w-[260px]">
-                          可用：
-                          {(directProbe?.models.length
-                            ? directProbe.models
-                            : serverHealth?.availableModels || []
-                          ).join(', ')}
-                        </div>
-                      ) : null}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleProbeDirect()}
-                      disabled={probingDirect}
-                      className="px-2.5 py-1 text-[11px] font-medium text-[#2563EB] bg-blue-50 hover:bg-blue-100 rounded-md flex items-center gap-1 cursor-pointer"
-                    >
-                      {probingDirect ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <RefreshCw className="w-3 h-3" />
-                      )}
-                      <span>探测本机</span>
-                    </button>
-                  </div>
-
-                  <label className="flex items-center gap-2 text-[11px] text-[#52525B] cursor-pointer pt-1 border-t border-[#F4F4F5]">
-                    <input
-                      type="checkbox"
-                      checked={localDirect.enabled}
-                      onChange={(e) => onUpdateLocalDirect({ enabled: e.target.checked })}
-                      className="w-3.5 h-3.5 accent-[#2563EB] rounded"
-                    />
-                    <span>允许浏览器直连本机端口 {localDirect.port}（纯本地加速）</span>
-                  </label>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 bg-white border border-[#E4E4E7] rounded-md px-3 py-1.5 text-[11px] font-mono">
-                <span className="truncate text-[#52525B]">ollama pull qwen3-vl:8b</span>
-                <button
-                  type="button"
-                  onClick={() => void copyCommand('ollama pull qwen3-vl:8b', '拉取模型命令')}
-                  className="text-[#71717A] hover:text-[#2563EB] shrink-0 cursor-pointer flex items-center gap-1"
-                >
-                  <Copy className="w-3 h-3" />
-                  <span>复制</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Step 3: Per-stage Routing + Primary Save Button */}
-        <div className="pt-3 border-t border-[#F4F4F5] space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-sm font-semibold text-[#09090B]">
-                第三步 · 分环节精细指定（下拉切换即保存）
-              </h2>
-              <p className="text-[11px] text-[#71717A] mt-0.5">
-                一般无需调整；如需“本机/智谱初筛 + Gemini 高清复核”，可直接按环节分开选。
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={savingApiConfig}
-              onClick={() => void handleSaveApiConfig()}
-              className="px-5 py-2 text-xs font-medium text-white bg-[#09090B] hover:bg-[#27272A] disabled:opacity-60 rounded-lg transition-colors cursor-pointer shrink-0"
-            >
-              {savingApiConfig ? '保存与检测中...' : '保存全部配置并自检'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <label className="space-y-1.5 block">
-              <span className="text-[11px] font-medium text-[#27272A]">1. 初筛识别环节</span>
-              <select
-                value={stagePrimaryProvider}
-                disabled={savingApiConfig}
-                onChange={(e) => {
-                  const val = e.target.value as StageApiProvider;
-                  setStagePrimaryProvider(val);
-                  void handleSaveApiConfig({ primary: val });
-                }}
-                className="w-full px-3 py-2 text-xs font-medium bg-white border border-[#E4E4E7] rounded-lg text-[#09090B] focus:outline-none focus:border-[#2563EB] cursor-pointer"
-              >
-                <option value="zhipu">{activeCloudLabel} ({visionEngineInfo?.cloudVlmModel || zhipuModelInput})</option>
-                <option value="local">本机视觉引擎 ({visionEngineInfo?.localVlmModel || localModelInput})</option>
-                <option value="gemini">Google Gemini ({visionEngineInfo?.fastModel || 'Flash Lite'})</option>
-                <option value="auto-gemini-first">自动：Gemini 优先 → 超额切云端 → 本机</option>
-              </select>
-            </label>
-
-            <label className="space-y-1.5 block">
-              <span className="text-[11px] font-medium text-[#27272A]">2. 局部裁剪特写 OCR</span>
-              <select
-                value={stageCropProvider}
-                disabled={savingApiConfig}
-                onChange={(e) => {
-                  const val = e.target.value as StageApiProvider;
-                  setStageCropProvider(val);
-                  void handleSaveApiConfig({ crop: val });
-                }}
-                className="w-full px-3 py-2 text-xs font-medium bg-white border border-[#E4E4E7] rounded-lg text-[#09090B] focus:outline-none focus:border-[#2563EB] cursor-pointer"
-              >
-                <option value="zhipu">{activeCloudLabel} ({visionEngineInfo?.cloudVlmModel || zhipuModelInput})</option>
-                <option value="local">本机视觉引擎 ({visionEngineInfo?.localVlmModel || localModelInput})</option>
-                <option value="gemini">Google Gemini ({visionEngineInfo?.fastModel || 'Flash Lite'})</option>
-                <option value="auto-gemini-first">自动：Gemini 优先 → 超额切云端</option>
-              </select>
-            </label>
-
-            <label className="space-y-1.5 block">
-              <span className="text-[11px] font-medium text-[#27272A]">3. 高清 / 小注册号 / 规则复核</span>
-              <select
-                value={stageHdProvider}
-                disabled={savingApiConfig}
-                onChange={(e) => {
-                  const val = e.target.value as StageApiProvider;
-                  setStageHdProvider(val);
-                  void handleSaveApiConfig({ hd: val });
-                }}
-                className="w-full px-3 py-2 text-xs font-medium bg-white border border-[#E4E4E7] rounded-lg text-[#09090B] focus:outline-none focus:border-[#2563EB] cursor-pointer"
-              >
-                <option value="zhipu">{activeCloudLabel}高清 ({visionEngineInfo?.cloudVlmHdModel || zhipuHdModelInput})</option>
-                <option value="local">本机高清模型 ({visionEngineInfo?.localVlmHdModel || localHdModelInput})</option>
-                <option value="gemini">Google Gemini 高清 ({visionEngineInfo?.accurateModel || 'gemini-4-hydrogen'})</option>
-                <option value="auto-gemini-first">自动：Gemini 高清优先 → 超额切云端 → 本机</option>
-              </select>
-            </label>
           </div>
         </div>
 

@@ -1,3 +1,7 @@
+param(
+  [switch]$NoBrowser
+)
+
 $ErrorActionPreference = 'SilentlyContinue'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $dir
@@ -52,4 +56,6 @@ if (-not (Test-LocalPort3000)) {
   }
 }
 
-Start-Process 'http://localhost:3000'
+if (-not $NoBrowser) {
+  Start-Process 'http://localhost:3000'
+}

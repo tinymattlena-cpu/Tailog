@@ -107,27 +107,9 @@ const QUEUE_PAGE_SIZE = 50;
 const ENGINE_OPTIONS: Array<{ value: EngineRouteMode; label: string; shortLabel: string; hint: string }> = [
   {
     value: 'cloud-fast',
-    label: 'AI 极速识别 + 全球机队库（推荐 · 零配置）',
-    shortLabel: 'AI 极速识别 · 自适应并发',
+    label: '云端视觉 API + 全球机队库（推荐）',
+    shortLabel: '云端 AI 极速识别 · 自适应并发',
     hint: '',
-  },
-  {
-    value: 'hybrid',
-    label: '本地模型 + API + AI 复核',
-    shortLabel: '本地 + AI 混合模式',
-    hint: '优先使用已配置的本机视觉模型与机队库；未命中或存疑时按需调用高清复核。',
-  },
-  {
-    value: 'local-zero-quota',
-    label: '本机模型 + P网等 API',
-    shortLabel: '本机模型 + 在线核验',
-    hint: '本机模型原图裁剪精读 + 全球民航本地库秒查 + 在线三源补全核验。',
-  },
-  {
-    value: 'local-offline',
-    label: '纯本地离线',
-    shortLabel: '纯本地离线模式',
-    hint: '100% 离线：仅使用本机视觉模型与已缓存的本地机队库，全程零外网请求。',
   },
 ];
 
@@ -464,19 +446,6 @@ export function ImportView({
                     : '待同步'}
               </span>
             </span>
-            {(envCheck.ollamaReachable || localDirect.enabled) && (
-              <>
-                <span aria-hidden="true" className="text-[#D4D4D8]">·</span>
-                <span>
-                  本机 Ollama：
-                  <span className="text-[#16A34A] font-medium font-mono">
-                    {envCheck.ollamaReachable
-                      ? envCheck.ollamaPrimaryModel || '已连接'
-                      : localDirect.model}
-                  </span>
-                </span>
-              </>
-            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -966,6 +935,23 @@ export function ImportView({
                         默认开启：重复导入同一文件夹时自动跳过已识别/归档过的照片；关闭后可强制重新识别。
                       </p>
                     </div>
+
+                    <div className="pt-2.5 border-t border-[#E4E4E7] space-y-1.5">
+                      <label className="flex items-center justify-between gap-2 text-xs font-medium text-[#09090B] cursor-pointer">
+                        <span>本地轻量 AI 飞机预筛（过滤风景/人像）</span>
+                        <input
+                          type="checkbox"
+                          checked={settings.enableLocalAircraftPrefilter !== false}
+                          onChange={(e) =>
+                            onUpdateSettings({ enableLocalAircraftPrefilter: e.target.checked })
+                          }
+                          className="w-4 h-4 accent-[#2563EB] rounded cursor-pointer"
+                        />
+                      </label>
+                      <p className="text-[11px] text-[#71717A] leading-relaxed">
+                        默认开启：在本地用离线轻量模型（~50ms/张）检测是否含飞机，自动筛掉风景照、人像照，不占用云端识别队列。
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -1108,76 +1094,6 @@ export function ImportView({
                       </div>
                       <p className="text-xs text-[#52525B] leading-relaxed">
                         专门针对高空远距、逆光剪影、热浪抖动或机身小字模糊等难片。发送 1500px 高清图进行细节精读，区分 0/O、I/1、8/B 等易混字符，默认仅在队列点击单张「高清复核」或开启自动兜底时调用，兼顾整批速度与单张精度。
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Local Vision Models & Crop Precision Strategies */}
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-xs font-semibold text-[#09090B]">
-                      三、本机开源视觉模型选型与裁剪策略（Ollama / LM Studio）
-                    </h3>
-                    <button
-                      type="button"
-                      onClick={onGoLocalModel}
-                      className="text-[11px] font-medium text-[#2563EB] hover:underline cursor-pointer"
-                    >
-                      前往「模型与 API」配置引擎 →
-                    </button>
-                  </div>
-
-                  <div className="overflow-x-auto bg-white border border-[#E4E4E7] rounded-lg">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-[#E4E4E7] text-[#71717A] bg-[#FAFAFA]">
-                          <th className="py-2 px-3 font-medium whitespace-nowrap">模型名称</th>
-                          <th className="py-2 px-3 font-medium whitespace-nowrap">定位</th>
-                          <th className="py-2 px-3 font-medium whitespace-nowrap">硬件建议</th>
-                          <th className="py-2 px-3 font-medium whitespace-nowrap">典型耗时</th>
-                          <th className="py-2 px-3 font-medium">航空摄影实测特点</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#F4F4F5] text-[#27272A]">
-                        {LOCAL_MODEL_SPECS.map((item) => (
-                          <tr key={item.model} className="hover:bg-[#FAFAFA]">
-                            <td className="py-2 px-3 font-mono font-medium text-[#09090B] whitespace-nowrap">
-                              {item.model}
-                            </td>
-                            <td className="py-2 px-3 text-[#2563EB] font-medium whitespace-nowrap">
-                              {item.tier}
-                            </td>
-                            <td className="py-2 px-3 font-mono tabular-nums text-[#52525B] whitespace-nowrap">
-                              {item.vram}
-                            </td>
-                            <td className="py-2 px-3 font-mono tabular-nums whitespace-nowrap">
-                              {item.speed}
-                            </td>
-                            <td className="py-2 px-3 text-[#52525B]">{item.strength}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1 text-xs text-[#52525B]">
-                    <div className="space-y-1">
-                      <p className="font-medium text-[#09090B]">单次全图极速</p>
-                      <p className="leading-relaxed">
-                        全图缩放一次推理完成，速度最快，适合近距离大比例机身清晰照。
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="font-medium text-[#09090B]">两阶段原图裁剪精读（推荐）</p>
-                      <p className="leading-relaxed">
-                        首轮定位注册号区域，次轮从原图 1:1 裁切锐化特写精读，显著降低小模型漏字与误读率。
-                      </p>
-                    </div>
-                    <div className="space-y-1">
-                      <p className="font-medium text-[#09090B]">三区高精精扫（远距难片）</p>
-                      <p className="leading-relaxed">
-                        在定位裁剪基础上追加机身前后半段高精回退扫读，专为超远焦或小占比飞机设计。
                       </p>
                     </div>
                   </div>
@@ -1498,7 +1414,14 @@ export function ImportView({
                 </div>
 
                 <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-                  {item.status === 'done' && (
+                  {item.status === 'done' && item.prefilterSkipped ? (
+                    <span
+                      title="由本地轻量 AI 预筛识别为非飞机照片，已自动跳过，未消耗云端配额且未写入归档库"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-[#F4F4F5] text-[#52525B] border border-[#E4E4E7] whitespace-nowrap"
+                    >
+                      <span>已自动跳过（非飞机照{item.prefilterReason ? ` · ${item.prefilterReason}` : ''}）</span>
+                    </span>
+                  ) : item.status === 'done' && (
                     <>
                       {!item.escalatedToHd && item.burstRole !== 'replica' && (
                         <button

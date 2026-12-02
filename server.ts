@@ -45,10 +45,10 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 let FAST_GEMINI_MODEL = process.env.GEMINI_FAST_MODEL || 'gemini-3.1-flash-lite';
 let ACCURATE_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
-let activeLocalVlmBaseUrl = (process.env.LOCAL_VLM_BASE_URL || '').trim().replace(/\/+$/, '');
-let activeLocalVlmModel = (process.env.LOCAL_VLM_MODEL || 'qwen2.5vl:7b').trim();
-let activeLocalVlmHdModel = (process.env.LOCAL_VLM_HD_MODEL || '').trim();
-let LOCAL_VLM_API_KEY = (process.env.LOCAL_VLM_API_KEY || 'ollama').trim();
+let activeLocalVlmBaseUrl = '';
+let activeLocalVlmModel = '';
+let activeLocalVlmHdModel = '';
+let LOCAL_VLM_API_KEY = '';
 let ZHIPU_API_KEY = (process.env.ZHIPU_API_KEY || process.env.CLOUD_VLM_API_KEY || '').trim();
 let ZHIPU_BASE_URL = (
   process.env.ZHIPU_BASE_URL ||
@@ -118,15 +118,15 @@ function sanitizeStageProvider(val: unknown, fallback: StageApiProvider): StageA
 }
 let stagePrimaryProvider: StageApiProvider = sanitizeStageProvider(
   process.env.STAGE_PRIMARY_PROVIDER,
-  'auto-gemini-first'
+  'zhipu'
 );
 let stageCropProvider: StageApiProvider = sanitizeStageProvider(
   process.env.STAGE_CROP_PROVIDER,
-  'local'
+  'zhipu'
 );
 let stageHdProvider: StageApiProvider = sanitizeStageProvider(
   process.env.STAGE_HD_PROVIDER,
-  'auto-gemini-first'
+  'zhipu'
 );
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -799,45 +799,8 @@ async function recognizeWithGemini(
 }
 
 async function autoDetectLocalOllama(): Promise<void> {
-  if (activeLocalVlmBaseUrl) {
-    if (!activeLocalVlmHdModel) activeLocalVlmHdModel = activeLocalVlmModel;
-    return;
-  }
-  const tagsResp = (await fetchJsonWithTimeout('http://127.0.0.1:11434/api/tags', 1200)) as {
-    models?: Array<{ name?: string }>;
-  } | null;
-  if (!tagsResp || !Array.isArray(tagsResp.models)) {
-    if (!activeLocalVlmHdModel) activeLocalVlmHdModel = activeLocalVlmModel;
-    return;
-  }
-  const installed = tagsResp.models
-    .map((m) => (typeof m.name === 'string' ? m.name.trim() : ''))
-    .filter(Boolean);
-  if (installed.length === 0) return;
-
-  const visionModels = installed.filter((name) =>
-    /qwen2\.5vl|qwen2\.5-vl|qwen3-vl|llava|minicpm-v|llama3\.2-vision|gemma3|internvl|\bvl\b/i.test(
-      name
-    )
-  );
-  if (visionModels.length === 0) return;
-
-  activeLocalVlmBaseUrl = 'http://127.0.0.1:11434/v1';
-  const fastCandidate =
-    visionModels.find((m) => /qwen2\.5vl:3b/i.test(m)) ||
-    visionModels.find((m) => /qwen2\.5vl:7b/i.test(m)) ||
-    visionModels[0];
-  const hdCandidate =
-    visionModels.find((m) => /qwen2\.5vl:(32b|72b)/i.test(m)) ||
-    visionModels.find((m) => /qwen2\.5vl:7b/i.test(m)) ||
-    visionModels[visionModels.length - 1] ||
-    fastCandidate;
-
-  activeLocalVlmModel = process.env.LOCAL_VLM_MODEL?.trim() || fastCandidate;
-  activeLocalVlmHdModel = process.env.LOCAL_VLM_HD_MODEL?.trim() || hdCandidate;
-  console.log(
-    `[Tailog] Auto-detected local Ollama (127.0.0.1:11434): primary=${activeLocalVlmModel}, hd=${activeLocalVlmHdModel}`
-  );
+  // 本地模型功能已精简剔除，不再探测 11434 端口
+  return;
 }
 
 async function recognizeWithOpenAiVlm(params: {
@@ -1936,29 +1899,14 @@ async function startServer() {
         process.env.ZHIPU_HD_MODEL = zhipuHdModel;
         updates.ZHIPU_HD_MODEL = zhipuHdModel;
       }
-      if (localVlmBaseUrl) {
-        if (!/^https?:\/\/[^/\s]+/i.test(localVlmBaseUrl)) {
-          throw new Error('本地模型 Base URL 格式无效（须以 http:// 或 https:// 开头）');
-        }
-        activeLocalVlmBaseUrl = localVlmBaseUrl.replace(/\/+$/, '');
-        process.env.LOCAL_VLM_BASE_URL = activeLocalVlmBaseUrl;
-        updates.LOCAL_VLM_BASE_URL = activeLocalVlmBaseUrl;
-      }
-      if (localVlmApiKey !== undefined && localVlmApiKey !== '') {
-        LOCAL_VLM_API_KEY = localVlmApiKey;
-        process.env.LOCAL_VLM_API_KEY = localVlmApiKey;
-        updates.LOCAL_VLM_API_KEY = localVlmApiKey;
-      }
-      if (localVlmModel) {
-        activeLocalVlmModel = localVlmModel;
-        process.env.LOCAL_VLM_MODEL = localVlmModel;
-        updates.LOCAL_VLM_MODEL = localVlmModel;
-      }
-      if (localVlmHdModel) {
-        activeLocalVlmHdModel = localVlmHdModel;
-        process.env.LOCAL_VLM_HD_MODEL = localVlmHdModel;
-        updates.LOCAL_VLM_HD_MODEL = localVlmHdModel;
-      }
+      // Local VLM and standalone Gemini configs are deprecated; keep activeLocalVlmBaseUrl cleared.
+      activeLocalVlmBaseUrl = '';
+      activeLocalVlmModel = '';
+      activeLocalVlmHdModel = '';
+      delete process.env.LOCAL_VLM_BASE_URL;
+      delete process.env.LOCAL_VLM_MODEL;
+      delete process.env.LOCAL_VLM_HD_MODEL;
+      delete process.env.LOCAL_VLM_API_KEY;
       if (pPrimary && VALID_STAGE_PROVIDERS.has(pPrimary as StageApiProvider)) {
         stagePrimaryProvider = pPrimary as StageApiProvider;
         process.env.STAGE_PRIMARY_PROVIDER = stagePrimaryProvider;
@@ -2153,11 +2101,8 @@ async function startServer() {
     });
   });
 
-  // Deep live self-check verifying completeness & connectivity across local VLM, cloud APIs, fleet DB, and routing
+  // Deep live self-check verifying completeness & connectivity across cloud vision API, fleet DB, and routing
   app.post('/api/env/self-check', async (req: Request, res: Response) => {
-    if (!activeLocalVlmBaseUrl) {
-      await autoDetectLocalOllama();
-    }
     type SelfCheckItem = {
       id: string;
       title: string;
@@ -2168,85 +2113,14 @@ async function startServer() {
     };
     const items: SelfCheckItem[] = [];
 
-    // 1. Local VLM Engine & Model Completeness
-    const localStarted = Date.now();
-    const installedLocalAll: string[] = [];
-    let localReachable = false;
-    const localCheckBase = activeLocalVlmBaseUrl
-      ? activeLocalVlmBaseUrl.replace(/\/v1$/i, '')
-      : 'http://127.0.0.1:11434';
-    const tagsResp = (await fetchJsonWithTimeout(`${localCheckBase}/api/tags`, 2200)) as {
-      models?: Array<{ name?: string; size?: number }>;
-    } | null;
-    if (tagsResp && Array.isArray(tagsResp.models)) {
-      localReachable = true;
-      for (const m of tagsResp.models) {
-        if (typeof m.name === 'string' && m.name.trim()) {
-          installedLocalAll.push(m.name.trim());
-        }
-      }
-    } else if (activeLocalVlmBaseUrl) {
-      const modelsResp = (await fetchJsonWithTimeout(`${activeLocalVlmBaseUrl}/models`, 2200)) as {
-        data?: Array<{ id?: string }>;
-      } | null;
-      if (modelsResp && Array.isArray(modelsResp.data)) {
-        localReachable = true;
-        for (const item of modelsResp.data) {
-          if (typeof item.id === 'string' && item.id.trim()) {
-            installedLocalAll.push(item.id.trim());
-          }
-        }
-      }
-    }
-
-    const hdLocalTarget = activeLocalVlmHdModel || activeLocalVlmModel;
-    const hasPrimaryLocal = installedLocalAll.some(
-      (m) => m.toLowerCase() === activeLocalVlmModel.toLowerCase()
-    );
-    const hasHdLocal = installedLocalAll.some(
-      (m) => m.toLowerCase() === hdLocalTarget.toLowerCase()
-    );
-
-    if (!activeLocalVlmBaseUrl || !localReachable) {
-      items.push({
-        id: 'local-vlm',
-        title: '本地视觉引擎与模型',
-        status: 'warn',
-        summary: '未检测到本地 Ollama / LM Studio / vLLM 服务（不影响纯云端 API 使用）',
-        detail: `目标地址 ${localCheckBase} 不可达。如需离线运行，请先启动 Ollama 或配置本地端口。`,
-        latencyMs: Date.now() - localStarted,
-      });
-    } else if (!hasPrimaryLocal || !hasHdLocal) {
-      const missing: string[] = [];
-      if (!hasPrimaryLocal) missing.push(`初筛模型 ${activeLocalVlmModel}`);
-      if (!hasHdLocal) missing.push(`复核模型 ${hdLocalTarget}`);
-      items.push({
-        id: 'local-vlm',
-        title: '本地视觉引擎与模型',
-        status: 'error',
-        summary: `服务已连通，但缺少已配置的模型：${missing.join('、')}`,
-        detail: `已安装模型：${installedLocalAll.join(' / ') || '无'}；请运行 ollama pull 拉取缺失模型或在页面中更换为已安装模型。`,
-        latencyMs: Date.now() - localStarted,
-      });
-    } else {
-      items.push({
-        id: 'local-vlm',
-        title: '本地视觉引擎与模型',
-        status: 'ok',
-        summary: `服务在线且模型完整 (${activeLocalVlmModel}${hdLocalTarget !== activeLocalVlmModel ? ` + ${hdLocalTarget}` : ''})`,
-        detail: `已检测到 ${installedLocalAll.length} 个本地模型`,
-        latencyMs: Date.now() - localStarted,
-      });
-    }
-
-    // 2. Cloud OpenAI-Compatible / Anthropic Vision API Check
+    // 1. Cloud OpenAI-Compatible / Anthropic Vision API Check
     if (!hasValidCloudVlmKey()) {
       items.push({
         id: 'cloud-vlm',
-        title: '通用云端视觉 API（智谱 / 百炼 / OpenAI / 硅基 / Claude）',
-        status: hasValidGeminiKey() ? 'warn' : 'error',
-        summary: '未配置通用云端视觉 API Key',
-        detail: '可在上方选择任意主流视觉 API 模板并粘贴 API Key，即可开箱即用。',
+        title: '云端视觉 API（智谱 / Gemini / 百炼 / OpenAI / Claude）',
+        status: 'error',
+        summary: '未配置云端视觉 API Key',
+        detail: '可在下方选择任意主流视觉服务商预设并粘贴 API Key，即可开箱即用。',
       });
     } else {
       const cloudStarted = Date.now();
@@ -2322,42 +2196,7 @@ async function startServer() {
       }
     }
 
-    // 3. Google Gemini API Check
-    if (!hasValidGeminiKey()) {
-      items.push({
-        id: 'gemini-api',
-        title: 'Google Gemini API',
-        status: hasValidCloudVlmKey() || localReachable ? 'warn' : 'error',
-        summary: '未配置 Gemini API Key',
-        detail: '若您主要使用智谱 / 通义 / OpenAI 或本机模型，可留空不配。',
-      });
-    } else {
-      const gStarted = Date.now();
-      try {
-        const ai = createGeminiClient();
-        await ai.models.get({ model: FAST_GEMINI_MODEL });
-        items.push({
-          id: 'gemini-api',
-          title: 'Google Gemini API',
-          status: 'ok',
-          summary: `密钥与模型 (${FAST_GEMINI_MODEL}) 校验通过`,
-          detail: `高清复核模型：${ACCURATE_GEMINI_MODEL}`,
-          latencyMs: Date.now() - gStarted,
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        items.push({
-          id: 'gemini-api',
-          title: 'Google Gemini API',
-          status: 'error',
-          summary: 'Gemini 密钥或模型检查未通过',
-          detail: msg.slice(0, 160),
-          latencyMs: Date.now() - gStarted,
-        });
-      }
-    }
-
-    // 4. Global Fleet DB & Livery DB Completeness
+    // 2. Global Fleet DB & Livery DB Completeness
     const fleetStatus = getFleetDbStatus();
     const liveryStatus = getLiveryHistoryStatus();
     if (fleetStatus.tar1090Loaded && fleetStatus.richDbLoaded) {
@@ -2378,44 +2217,27 @@ async function startServer() {
       });
     }
 
-    // 5. Stage Routing Consistency Check
+    // 3. Cloud Routing & Local File Jump Readiness
     const routeProblems: string[] = [];
-    const checkRoute = (label: string, prov: StageApiProvider) => {
-      if (prov === 'local' && (!localReachable || !hasPrimaryLocal)) {
-        routeProblems.push(`${label}指向本机模型，但本机模型未就绪`);
-      } else if (prov === 'zhipu' && !hasValidCloudVlmKey()) {
-        routeProblems.push(`${label}指向云端视觉 API，但未填 Key`);
-      } else if (prov === 'gemini' && !hasValidGeminiKey()) {
-        routeProblems.push(`${label}指向 Gemini，但未填 Key`);
-      } else if (
-        prov === 'auto-gemini-first' &&
-        !hasValidGeminiKey() &&
-        !hasValidCloudVlmKey() &&
-        (!localReachable || !hasPrimaryLocal)
-      ) {
-        routeProblems.push(`${label}无任何可用后端`);
-      }
-    };
-    checkRoute('初筛环节', stagePrimaryProvider);
-    checkRoute('裁剪环节', stageCropProvider);
-    checkRoute('高清复核', stageHdProvider);
+    if (!hasValidCloudVlmKey()) {
+      routeProblems.push('未配置云端视觉 API Key');
+    }
     const localScanAllowed = ENABLE_LOCAL_FS_SCAN && isLoopbackLocalRequest(req);
     items.push({
       id: 'stage-routing',
-      title: '分环节路由与文件定位自洽度',
+      title: '识别通道与原片定位就绪度',
       status: routeProblems.length > 0 ? 'error' : localScanAllowed ? 'ok' : 'warn',
       summary:
         routeProblems.length > 0
-          ? `存在路由缺口：${routeProblems.join('；')}`
+          ? `未就绪：${routeProblems.join('；')}`
           : localScanAllowed
-            ? '全部识别环节路由均有可用后端，本机原片跳转已就绪'
-            : '识别路由就绪（未启用 ENABLE_LOCAL_FS_SCAN 本地文件定位）',
-      detail: `当前路由：初筛=${stagePrimaryProvider} · 裁剪=${stageCropProvider} · 高清=${stageHdProvider}`,
+            ? '云端识别通道与本机原片跳转均已就绪'
+            : '云端识别通道就绪（未启用 ENABLE_LOCAL_FS_SCAN 本地文件定位）',
+      detail: `当前模型：初筛=${ZHIPU_MODEL}${ZHIPU_HD_MODEL && ZHIPU_HD_MODEL !== ZHIPU_MODEL ? ` · 高清=${ZHIPU_HD_MODEL}` : ''}`,
     });
 
-    const hasVisionReady =
-      (localReachable && hasPrimaryLocal) || hasValidCloudVlmKey() || hasValidGeminiKey();
-    const overallReady = hasVisionReady && routeProblems.length === 0;
+    const overallReady =
+      hasValidCloudVlmKey() && routeProblems.length === 0 && items.every((item) => item.status !== 'error');
     res.json({
       checkedAt: new Date().toISOString(),
       overallReady,
@@ -2612,6 +2434,7 @@ async function startServer() {
       }
 
       const isZhipu = effectiveBaseUrl.includes('open.bigmodel.cn');
+      const isGeminiOpenAi = effectiveBaseUrl.includes('generativelanguage.googleapis.com');
       const zhipuFallbackVisionModels = [
         'glm-4.1v-thinking-flash',
         'glm-4.6v-flash',
@@ -2620,6 +2443,12 @@ async function startServer() {
         'glm-4v-plus-0111',
         'glm-4v-plus',
         'glm-4.1v-thinking-flashx',
+      ];
+      const geminiFallbackVisionModels = [
+        'gemini-2.5-flash',
+        'gemini-2.5-pro',
+        'gemini-2.5-flash-lite',
+        'gemini-2.0-flash',
       ];
 
       const controller = new AbortController();
@@ -2649,7 +2478,10 @@ async function startServer() {
               : [];
           const seen = new Set<string>();
           for (const item of list) {
-            const id = (typeof item.id === 'string' ? item.id : typeof item.name === 'string' ? item.name : '').trim();
+            let id = (typeof item.id === 'string' ? item.id : typeof item.name === 'string' ? item.name : '').trim();
+            if (isGeminiOpenAi && id.startsWith('models/')) {
+              id = id.slice('models/'.length);
+            }
             if (id && !seen.has(id)) {
               seen.add(id);
               fetchedModels.push(id);
@@ -2679,6 +2511,12 @@ async function startServer() {
               seenSet.add(freeM);
             }
           }
+        } else if (isGeminiOpenAi) {
+          fetchedModels = fetchedModels.filter(
+            (m) =>
+              /^gemini-/i.test(m) &&
+              !/embedding|aqa|imagen|veo|tts|audio|robotics|computer-use/i.test(m)
+          );
         }
         fetchedModels.sort((a, b) => {
           const ai = zhipuFreeVisionOrder.indexOf(a.toLowerCase());
@@ -2710,6 +2548,18 @@ async function startServer() {
           message: remoteError
             ? `远端接口暂未返回列表（${remoteError}），已加载智谱常用视觉模型列表`
             : '已加载智谱常用视觉模型列表',
+        });
+        return;
+      }
+
+      if (isGeminiOpenAi) {
+        res.json({
+          ok: true,
+          models: geminiFallbackVisionModels,
+          fallback: true,
+          message: remoteError
+            ? `远端接口暂未返回列表（${remoteError}），已加载 Google Gemini 常用视觉模型列表`
+            : '已加载 Google Gemini 常用视觉模型列表',
         });
         return;
       }
@@ -2971,6 +2821,686 @@ async function startServer() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       res.status(500).json({ error: `同步至 Google 表格失败：${msg.slice(0, 180)}` });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Mobile Read-Only Gallery (Envelope AES-256-GCM + Incremental Dedupe Shards)
+  // ---------------------------------------------------------------------------
+  const mobileGalleryDir = path.join(__dirname, 'mobile-gallery');
+  const mobileManifestPath = path.join(__dirname, 'data', 'mobile-gallery-manifest.json');
+  app.use('/mobile-preview', express.static(mobileGalleryDir));
+  const mobileGalleryStaging = new Map<string, Array<Record<string, unknown>>>();
+
+  interface MobileGalleryManifest {
+    version: number;
+    dekBase64: string;
+    nextShardIdx: number;
+    publishedAt: string;
+    uploadedIds: string[];
+    indexPhotos: Array<Record<string, unknown>>;
+  }
+
+  const getDefaultFirebaseProjectId = async (): Promise<string> => {
+    const fromEnv = (process.env.FIREBASE_HOSTING_PROJECT_ID || '').trim();
+    if (fromEnv) return fromEnv;
+    try {
+      const raw = await fs.readFile(path.join(__dirname, 'firebase-applet-config.json'), 'utf8');
+      const parsed = JSON.parse(raw) as { projectId?: string };
+      if (parsed.projectId && parsed.projectId.trim()) return parsed.projectId.trim();
+    } catch {
+      // Ignore missing config
+    }
+    return '';
+  };
+
+  const persistEnvKeyValues = async (envUpdates: Record<string, string>) => {
+    if (Object.keys(envUpdates).length === 0) return;
+    const envFilePath = path.join(__dirname, '.env');
+    let envContent = '';
+    try {
+      envContent = await fs.readFile(envFilePath, 'utf8');
+    } catch {
+      envContent = '';
+    }
+    const lines = envContent ? envContent.split(/\r?\n/) : [];
+    for (const [k, v] of Object.entries(envUpdates)) {
+      const escaped = v.replace(/"/g, '\\"');
+      const idx = lines.findIndex((line) => new RegExp(`^#?\\s*${k}\\s*=`).test(line));
+      const newLine = `${k}="${escaped}"`;
+      if (idx >= 0) lines[idx] = newLine;
+      else lines.push(newLine);
+    }
+    await fs.writeFile(envFilePath, lines.join('\n'), 'utf8');
+  };
+
+  const loadMobileManifest = async (): Promise<MobileGalleryManifest | null> => {
+    try {
+      const raw = await fs.readFile(mobileManifestPath, 'utf8');
+      const parsed = JSON.parse(raw) as MobileGalleryManifest;
+      if (parsed && parsed.dekBase64 && Array.isArray(parsed.uploadedIds)) {
+        return parsed;
+      }
+    } catch {
+      // Not initialized yet — migrate seamlessly from existing gallery-index.enc.json if present!
+    }
+    try {
+      const pass = (process.env.MOBILE_GALLERY_PASSCODE || '').trim();
+      if (!pass) return null;
+      const encRaw = await fs.readFile(path.join(mobileGalleryDir, 'gallery-index.enc.json'), 'utf8');
+      const bundle = JSON.parse(encRaw) as {
+        salt?: string;
+        iterations?: number;
+        iv?: string;
+        ciphertext?: string;
+        publishedAt?: string;
+        shardCount?: number;
+      };
+      if (!bundle.salt || !bundle.iv || !bundle.ciphertext) return null;
+      const { pbkdf2Sync, createDecipheriv } = await import('node:crypto');
+      const dek = pbkdf2Sync(pass, Buffer.from(bundle.salt, 'base64'), bundle.iterations || 120000, 32, 'sha256');
+      const combined = Buffer.from(bundle.ciphertext, 'base64');
+      const dataPart = combined.subarray(0, combined.length - 16);
+      const authTag = combined.subarray(combined.length - 16);
+      const decipher = createDecipheriv('aes-256-gcm', dek, Buffer.from(bundle.iv, 'base64'));
+      decipher.setAuthTag(authTag);
+      const plain = Buffer.concat([decipher.update(dataPart), decipher.final()]).toString('utf8');
+      const decoded = JSON.parse(plain) as {
+        publishedAt?: string;
+        shardCount?: number;
+        photos?: Array<Record<string, unknown>>;
+      };
+      const photos = Array.isArray(decoded.photos) ? decoded.photos : [];
+      const manifest: MobileGalleryManifest = {
+        version: 3,
+        dekBase64: dek.toString('base64'),
+        nextShardIdx: Number(decoded.shardCount || bundle.shardCount || 0),
+        publishedAt: decoded.publishedAt || bundle.publishedAt || new Date().toISOString(),
+        uploadedIds: photos.map((p) => String(p.id || '')).filter(Boolean),
+        indexPhotos: photos,
+      };
+      await fs.mkdir(path.dirname(mobileManifestPath), { recursive: true });
+      await fs.writeFile(mobileManifestPath, JSON.stringify(manifest), 'utf8');
+      return manifest;
+    } catch {
+      return null;
+    }
+  };
+
+  const saveMobileManifest = async (manifest: MobileGalleryManifest) => {
+    await fs.mkdir(path.dirname(mobileManifestPath), { recursive: true });
+    await fs.writeFile(mobileManifestPath, JSON.stringify(manifest), 'utf8');
+  };
+
+  const writeAuthEnvelopeFile = async (dek: Buffer, passcode: string) => {
+    const { pbkdf2Sync, randomBytes, createCipheriv } = await import('node:crypto');
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const iterations = 120000;
+    const kek = pbkdf2Sync(passcode, salt, iterations, 32, 'sha256');
+    const cipher = createCipheriv('aes-256-gcm', kek, iv);
+    const wrapped = Buffer.concat([cipher.update(dek), cipher.final(), cipher.getAuthTag()]);
+    await fs.mkdir(mobileGalleryDir, { recursive: true });
+    await fs.writeFile(
+      path.join(mobileGalleryDir, 'auth.enc.json'),
+      JSON.stringify({
+        version: 3,
+        algorithm: 'AES-256-GCM',
+        iterations,
+        updatedAt: new Date().toISOString(),
+        salt: salt.toString('base64'),
+        iv: iv.toString('base64'),
+        wrappedDek: wrapped.toString('base64'),
+      }),
+      'utf8'
+    );
+  };
+
+  const deployMobileHosting = async (projectId: string) => {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const execFileAsync = promisify(execFile);
+    const { stdout, stderr } = await execFileAsync(
+      'npx',
+      ['-y', 'firebase-tools@latest', 'deploy', '--only', 'hosting', '--project', projectId],
+      {
+        cwd: __dirname,
+        shell: true,
+        maxBuffer: 16 * 1024 * 1024,
+        timeout: 240_000,
+      }
+    );
+    const combinedLog = `${stdout}\n${stderr}`;
+    const urlMatch = combinedLog.match(/Hosting URL:\s*(https:\/\/[^\s]+)/i);
+    return urlMatch ? urlMatch[1].trim() : `https://${projectId}.web.app`;
+  };
+
+  app.get('/api/mobile-gallery/status', async (_req: Request, res: Response) => {
+    try {
+      const projectId = await getDefaultFirebaseProjectId();
+      const hasPasscode = Boolean((process.env.MOBILE_GALLERY_PASSCODE || '').trim());
+      const manifest = await loadMobileManifest();
+      let publishedAt = manifest?.publishedAt || '';
+      let photoCount = manifest?.uploadedIds.length || 0;
+      if (!manifest) {
+        for (const fname of ['gallery-index.enc.json', 'gallery.enc.json']) {
+          try {
+            const encRaw = await fs.readFile(path.join(mobileGalleryDir, fname), 'utf8');
+            const meta = JSON.parse(encRaw) as { publishedAt?: string; photoCount?: number };
+            publishedAt = meta.publishedAt || '';
+            photoCount = Number(meta.photoCount || 0);
+            break;
+          } catch {
+            // Try next filename
+          }
+        }
+      }
+      res.json({
+        projectId,
+        hasPasscode,
+        publishedAt,
+        photoCount,
+        uploadedIds: manifest?.uploadedIds || [],
+        liveUrl: projectId ? `https://${projectId}.web.app` : '',
+        localPreviewUrl: '/mobile-preview/',
+      });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : '读取手机图库状态失败' });
+    }
+  });
+
+  // 单独更改手机图库访问口令（信封加密：仅重新加密 300 字节的 auth.enc.json，不重传任何图片分片！）
+  app.post('/api/mobile-gallery/change-passcode', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        newPasscode?: string;
+        projectId?: string;
+        localOnly?: boolean;
+      };
+      const newPasscode = typeof body.newPasscode === 'string' ? body.newPasscode.trim() : '';
+      if (!newPasscode || newPasscode.length < 4) {
+        res.status(400).json({ error: '新访问口令至少需要 4 位字符。' });
+        return;
+      }
+
+      const manifest = await loadMobileManifest();
+      if (!manifest) {
+        res.status(400).json({ error: '尚未发布过手机图库，请先执行一次发布后再更改口令。' });
+        return;
+      }
+
+      const requestedProjectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+      const effectiveProjectId = requestedProjectId || (await getDefaultFirebaseProjectId());
+      if (!body.localOnly && !effectiveProjectId) {
+        res.status(400).json({ error: '请先填写 Firebase Project ID。' });
+        return;
+      }
+
+      const dek = Buffer.from(manifest.dekBase64, 'base64');
+      await writeAuthEnvelopeFile(dek, newPasscode);
+
+      process.env.MOBILE_GALLERY_PASSCODE = newPasscode;
+      const envUpdates: Record<string, string> = { MOBILE_GALLERY_PASSCODE: newPasscode };
+      if (requestedProjectId) {
+        process.env.FIREBASE_HOSTING_PROJECT_ID = requestedProjectId;
+        envUpdates.FIREBASE_HOSTING_PROJECT_ID = requestedProjectId;
+      }
+      await persistEnvKeyValues(envUpdates);
+
+      if (body.localOnly) {
+        res.json({
+          ok: true,
+          localOnly: true,
+          liveUrl: effectiveProjectId ? `https://${effectiveProjectId}.web.app` : '',
+          message: '本机口令信封已更新（未重传任何图片）。',
+        });
+        return;
+      }
+
+      try {
+        const liveUrl = await deployMobileHosting(effectiveProjectId);
+        res.json({
+          ok: true,
+          liveUrl,
+          message: '访问口令已更新并秒级同步至 Firebase（0 张图片重传）！',
+        });
+      } catch (deployErr) {
+        const errOut =
+          deployErr instanceof Error
+            ? `${deployErr.message} ${((deployErr as Error & { stdout?: string; stderr?: string }).stdout || '')} ${((deployErr as Error & { stdout?: string; stderr?: string }).stderr || '')}`
+            : String(deployErr);
+        res.status(500).json({ ok: false, error: `口令部署失败：${errOut.slice(0, 220)}` });
+      }
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : '更改口令失败' });
+    }
+  });
+
+  // 拉取手机端提交的加密修改补丁（Firestore mobile_edits），自动用本机 63 万+ 机队库校核补全，
+  // 并把准确数据加密回写到云端供手机端即时更新，同时返回给电脑端写回本地归档库
+  app.post('/api/mobile-gallery/pull-edits', async (_req: Request, res: Response) => {
+    try {
+      const manifest = await loadMobileManifest();
+      if (!manifest) {
+        res.status(400).json({ error: '本机尚未发布过手机图库，无可用解密密钥。' });
+        return;
+      }
+      let webCfg: { projectId?: string; apiKey?: string } = {};
+      try {
+        const cfgRaw = await fs.readFile(path.join(mobileGalleryDir, 'firebase-web-config.json'), 'utf8');
+        webCfg = JSON.parse(cfgRaw) as { projectId?: string; apiKey?: string };
+      } catch {
+        res.status(400).json({ error: '缺少 mobile-gallery/firebase-web-config.json，无法拉取手机端修改。' });
+        return;
+      }
+      if (!webCfg.projectId || !webCfg.apiKey) {
+        res.status(400).json({ error: 'Firebase Web 配置不完整。' });
+        return;
+      }
+
+      const url = `https://firestore.googleapis.com/v1/projects/${webCfg.projectId}/databases/(default)/documents/mobile_edits?pageSize=300&key=${encodeURIComponent(webCfg.apiKey)}`;
+      const resp = await fetch(url, { cache: 'no-store' });
+      if (!resp.ok) {
+        const errTxt = await resp.text();
+        res.status(resp.status).json({ error: `拉取 Firestore 修改记录失败 (${resp.status}): ${errTxt.slice(0, 180)}` });
+        return;
+      }
+      const json = (await resp.json()) as {
+        documents?: Array<{
+          fields?: {
+            photoId?: { stringValue?: string };
+            iv?: { stringValue?: string };
+            ciphertext?: { stringValue?: string };
+            updatedAtMs?: { integerValue?: string };
+          };
+        }>;
+      };
+      const docs = Array.isArray(json.documents) ? json.documents : [];
+      const dek = Buffer.from(manifest.dekBase64, 'base64');
+      const { createCipheriv, createDecipheriv, createHash, randomBytes } = await import('node:crypto');
+      const editToken = createHash('sha256')
+        .update(Buffer.concat([Buffer.from('tailog-mobile-edit-v1:'), dek]))
+        .digest('hex');
+
+      const edits: Array<{
+        photoId: string;
+        registration?: string;
+        airline?: string;
+        aircraftModel?: string;
+        aircraftFamily?: string;
+        icaoTypeCode?: string;
+        manufacturer?: string;
+        builtDate?: string;
+        aircraftAgeText?: string;
+        deleted?: boolean;
+        enrichedByDesktop?: boolean;
+        updatedAtMs: number;
+      }> = [];
+      let enrichedCount = 0;
+
+      for (const doc of docs) {
+        const f = doc.fields || {};
+        const photoId = f.photoId?.stringValue || '';
+        const ivB64 = f.iv?.stringValue || '';
+        const ctB64 = f.ciphertext?.stringValue || '';
+        if (!photoId || !ivB64 || !ctB64) continue;
+        try {
+          const combined = Buffer.from(ctB64, 'base64');
+          const dataPart = combined.subarray(0, combined.length - 16);
+          const authTag = combined.subarray(combined.length - 16);
+          const decipher = createDecipheriv('aes-256-gcm', dek, Buffer.from(ivB64, 'base64'));
+          decipher.setAuthTag(authTag);
+          const plain = Buffer.concat([decipher.update(dataPart), decipher.final()]).toString('utf8');
+          const patch = JSON.parse(plain) as Record<string, unknown>;
+
+          let editItem: (typeof edits)[number] = {
+            photoId,
+            registration: typeof patch.registration === 'string' ? patch.registration : undefined,
+            airline: typeof patch.airline === 'string' ? patch.airline : undefined,
+            aircraftModel: typeof patch.aircraftModel === 'string' ? patch.aircraftModel : undefined,
+            aircraftFamily: typeof patch.aircraftFamily === 'string' ? patch.aircraftFamily : undefined,
+            icaoTypeCode: typeof patch.icaoTypeCode === 'string' ? patch.icaoTypeCode : undefined,
+            manufacturer: typeof patch.manufacturer === 'string' ? patch.manufacturer : undefined,
+            builtDate: typeof patch.builtDate === 'string' ? patch.builtDate : undefined,
+            aircraftAgeText: typeof patch.aircraftAgeText === 'string' ? patch.aircraftAgeText : undefined,
+            deleted: Boolean(patch.deleted),
+            enrichedByDesktop: Boolean(patch.enrichedByDesktop),
+            updatedAtMs: Number(patch.updatedAtMs || f.updatedAtMs?.integerValue || Date.now()),
+          };
+
+          // 若手机端提交了有效注册号且尚未由电脑机队库校核，则查 63 万+ 全球机队库补全准确数据并加密回传云端
+          const cleanReg = (editItem.registration || '').trim().toUpperCase();
+          if (!editItem.deleted && !editItem.enrichedByDesktop && cleanReg && cleanReg !== '未识别') {
+            try {
+              const verified = await verifyFleetZeroAiQuota({
+                registration: cleanReg,
+                candidates: [],
+                visualModel: editItem.aircraftModel || '',
+                visualFamily: editItem.aircraftFamily || '',
+                visualAirline: editItem.airline || '',
+                allowOnlineFallback: true,
+              });
+              if (verified && (verified.found || verified.aircraftModel || verified.airline)) {
+                const dbModel = verified.aircraftModel || editItem.aircraftModel || '';
+                const dbMfg = verified.manufacturer || editItem.manufacturer || '';
+                const dbIcao = verified.icaoTypeCode || editItem.icaoTypeCode || '';
+                const dbFamily = normalizeAircraftFamily(
+                  verified.aircraftFamily || editItem.aircraftFamily || '',
+                  dbModel,
+                  dbIcao,
+                  dbMfg
+                );
+                const dbAirline = verified.airline || editItem.airline || '';
+                const dbBuilt = verified.builtDate || verified.firstFlightDate || editItem.builtDate || '';
+                let dbAgeText = editItem.aircraftAgeText || '';
+                if (dbBuilt && /^\d{4}/.test(dbBuilt)) {
+                  const yr = Number(dbBuilt.slice(0, 4));
+                  const nowYr = new Date().getFullYear();
+                  if (yr >= 1950 && yr <= nowYr) {
+                    dbAgeText = `${Math.max(0, nowYr - yr)} 年`;
+                  }
+                }
+
+                editItem = {
+                  ...editItem,
+                  registration: verified.registration || cleanReg,
+                  airline: dbAirline,
+                  aircraftModel: dbModel,
+                  aircraftFamily: dbFamily,
+                  icaoTypeCode: dbIcao,
+                  manufacturer: dbMfg,
+                  builtDate: dbBuilt,
+                  aircraftAgeText: dbAgeText,
+                  enrichedByDesktop: true,
+                  updatedAtMs: Date.now(),
+                };
+
+                // 将机队库校准后的准确数据加密回写到 Firestore，手机端点击刷新即可立刻获取！
+                const nextIv = randomBytes(12);
+                const cipher = createCipheriv('aes-256-gcm', dek, nextIv);
+                const nextCt = Buffer.concat([
+                  cipher.update(JSON.stringify(editItem), 'utf8'),
+                  cipher.final(),
+                  cipher.getAuthTag(),
+                ]);
+                const docUrl = `https://firestore.googleapis.com/v1/projects/${webCfg.projectId}/databases/(default)/documents/mobile_edits/${encodeURIComponent(photoId)}?key=${encodeURIComponent(webCfg.apiKey)}`;
+                const pushResp = await fetch(docUrl, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    fields: {
+                      photoId: { stringValue: photoId },
+                      iv: { stringValue: nextIv.toString('base64') },
+                      ciphertext: { stringValue: nextCt.toString('base64') },
+                      updatedAtMs: { integerValue: String(editItem.updatedAtMs) },
+                      editToken: { stringValue: editToken },
+                    },
+                  }),
+                });
+                if (pushResp.ok) {
+                  enrichedCount += 1;
+                }
+              }
+            } catch {
+              // Non-fatal fleet DB enrichment error
+            }
+          }
+
+          edits.push(editItem);
+        } catch {
+          // Skip corrupted or mismatched-key patch
+        }
+      }
+
+      res.json({ ok: true, count: edits.length, enrichedCount, edits });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : '拉取手机端修改失败' });
+    }
+  });
+
+  app.post('/api/mobile-gallery/stage-chunk', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        sessionId?: string;
+        reset?: boolean;
+        photos?: Array<Record<string, unknown>>;
+      };
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+      if (!sessionId) {
+        res.status(400).json({ error: '缺少分片上传 sessionId' });
+        return;
+      }
+      if (body.reset || !mobileGalleryStaging.has(sessionId)) {
+        if (mobileGalleryStaging.size >= 3) {
+          const oldestKey = mobileGalleryStaging.keys().next().value;
+          if (oldestKey) mobileGalleryStaging.delete(oldestKey);
+        }
+        mobileGalleryStaging.set(sessionId, []);
+      }
+      const list = mobileGalleryStaging.get(sessionId)!;
+      if (Array.isArray(body.photos) && body.photos.length > 0) {
+        list.push(...body.photos);
+      }
+      res.json({ ok: true, stagedCount: list.length });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : '接收分片失败' });
+    }
+  });
+
+  app.post('/api/mobile-gallery/publish', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        sessionId?: string;
+        photos?: Array<Record<string, unknown>>;
+        passcode?: string;
+        projectId?: string;
+        localOnly?: boolean;
+      };
+      const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+      const incomingPhotos = sessionId
+        ? mobileGalleryStaging.get(sessionId) || []
+        : Array.isArray(body.photos)
+          ? body.photos
+          : [];
+      if (sessionId) {
+        mobileGalleryStaging.delete(sessionId);
+      }
+
+      const rawPasscode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+      const effectivePasscode = rawPasscode || (process.env.MOBILE_GALLERY_PASSCODE || '').trim();
+      if (!effectivePasscode || effectivePasscode.length < 4) {
+        res.status(400).json({ error: '请设置至少 4 位的访问口令（用于 AES-256 加密保护隐私）。' });
+        return;
+      }
+
+      const requestedProjectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+      const effectiveProjectId = requestedProjectId || (await getDefaultFirebaseProjectId());
+      if (!body.localOnly && !effectiveProjectId) {
+        res.status(400).json({ error: '请先填写 Firebase Project ID。' });
+        return;
+      }
+
+      const envUpdates: Record<string, string> = {};
+      if (rawPasscode) {
+        process.env.MOBILE_GALLERY_PASSCODE = rawPasscode;
+        envUpdates.MOBILE_GALLERY_PASSCODE = rawPasscode;
+      }
+      if (requestedProjectId) {
+        process.env.FIREBASE_HOSTING_PROJECT_ID = requestedProjectId;
+        envUpdates.FIREBASE_HOSTING_PROJECT_ID = requestedProjectId;
+      }
+      await persistEnvKeyValues(envUpdates);
+
+      const { randomBytes, createCipheriv } = await import('node:crypto');
+      let manifest = await loadMobileManifest();
+      const dek = manifest ? Buffer.from(manifest.dekBase64, 'base64') : randomBytes(32);
+      const uploadedSet = new Set<string>(manifest?.uploadedIds || []);
+      const existingIndexPhotos = manifest ? [...manifest.indexPhotos] : [];
+      let nextShardIdx = manifest ? manifest.nextShardIdx : 0;
+
+      // 严格防重复上传：过滤掉所有已经上传过的照片 ID
+      const newPhotos = incomingPhotos.filter((p) => {
+        const id = String(p.id || '').trim();
+        return id && !uploadedSet.has(id);
+      });
+      const skippedCount = incomingPhotos.length - newPhotos.length;
+
+      if (newPhotos.length === 0 && existingIndexPhotos.length === 0) {
+        res.status(400).json({ error: '当前图库暂无可发布的照片记录。' });
+        return;
+      }
+
+      // 确保 auth.enc.json 始终与当前口令同步（信封加密）
+      await writeAuthEnvelopeFile(dek, effectivePasscode);
+
+      const encryptWithDek = (obj: unknown) => {
+        const iv = randomBytes(12);
+        const cipher = createCipheriv('aes-256-gcm', dek, iv);
+        const encrypted = Buffer.concat([cipher.update(JSON.stringify(obj), 'utf8'), cipher.final()]);
+        const combined = Buffer.concat([encrypted, cipher.getAuthTag()]);
+        return {
+          iv: iv.toString('base64'),
+          ciphertext: combined.toString('base64'),
+        };
+      };
+
+      const publishedAt = new Date().toISOString();
+      const SHARD_SIZE = 150;
+
+      if (newPhotos.length > 0) {
+        const newShardMaps: Array<{ shardIdx: number; map: Record<string, string> }> = [];
+        for (let i = 0; i < newPhotos.length; i++) {
+          const p = newPhotos[i];
+          const localBatchIdx = Math.floor(i / SHARD_SIZE);
+          const shardIdx = nextShardIdx + localBatchIdx;
+          const id = String(p.id || `p_${Date.now()}_${i}`);
+          uploadedSet.add(id);
+
+          if (!newShardMaps[localBatchIdx]) {
+            newShardMaps[localBatchIdx] = { shardIdx, map: {} };
+          }
+          if (typeof p.thumbnailDataUrl === 'string' && p.thumbnailDataUrl) {
+            newShardMaps[localBatchIdx].map[id] = p.thumbnailDataUrl;
+          }
+          existingIndexPhotos.unshift({
+            id,
+            s: shardIdx,
+            registration: p.registration || '未识别',
+            aircraftModel: p.aircraftModel || '',
+            aircraftFamily: p.aircraftFamily || '',
+            icaoTypeCode: p.icaoTypeCode || '',
+            manufacturer: p.manufacturer || '',
+            airline: p.airline || '',
+            aircraftAgeText: p.aircraftAgeText || '',
+            builtDate: p.builtDate || '',
+            capturedDate: p.capturedDate || '',
+            capturedAt: p.capturedAt || '',
+            cameraModel: p.cameraModel || '',
+            lensModel: p.lensModel || '',
+            focalLength: p.focalLength || '',
+            aperture: p.aperture || '',
+            shutterSpeed: p.shutterSpeed || '',
+            iso: p.iso || '',
+            fileName: p.fileName || '',
+            burstCount: p.burstCount || 1,
+          });
+        }
+
+        nextShardIdx += newShardMaps.length;
+        for (const item of newShardMaps) {
+          const encShard = encryptWithDek(item.map);
+          await fs.writeFile(
+            path.join(mobileGalleryDir, `thumbs-${item.shardIdx}.enc.json`),
+            JSON.stringify({
+              version: 3,
+              shard: item.shardIdx,
+              iv: encShard.iv,
+              ciphertext: encShard.ciphertext,
+            }),
+            'utf8'
+          );
+        }
+
+        const encIndex = encryptWithDek({
+          publishedAt,
+          shardCount: nextShardIdx,
+          photos: existingIndexPhotos,
+        });
+        await fs.writeFile(
+          path.join(mobileGalleryDir, 'gallery-index.enc.json'),
+          JSON.stringify({
+            version: 3,
+            encrypted: true,
+            sharded: true,
+            envelope: true,
+            algorithm: 'AES-256-GCM',
+            publishedAt,
+            photoCount: existingIndexPhotos.length,
+            shardCount: nextShardIdx,
+            iv: encIndex.iv,
+            ciphertext: encIndex.ciphertext,
+          }),
+          'utf8'
+        );
+
+        manifest = {
+          version: 3,
+          dekBase64: dek.toString('base64'),
+          nextShardIdx,
+          publishedAt,
+          uploadedIds: Array.from(uploadedSet),
+          indexPhotos: existingIndexPhotos,
+        };
+        await saveMobileManifest(manifest);
+      }
+
+      if (body.localOnly) {
+        res.json({
+          ok: true,
+          localOnly: true,
+          addedCount: newPhotos.length,
+          skippedCount,
+          photoCount: existingIndexPhotos.length,
+          shardCount: nextShardIdx,
+          publishedAt,
+          localPreviewUrl: '/mobile-preview/',
+          liveUrl: effectiveProjectId ? `https://${effectiveProjectId}.web.app` : '',
+        });
+        return;
+      }
+
+      try {
+        const liveUrl = await deployMobileHosting(effectiveProjectId);
+        res.json({
+          ok: true,
+          addedCount: newPhotos.length,
+          skippedCount,
+          photoCount: existingIndexPhotos.length,
+          shardCount: nextShardIdx,
+          publishedAt,
+          projectId: effectiveProjectId,
+          liveUrl,
+          localPreviewUrl: '/mobile-preview/',
+        });
+      } catch (deployErr) {
+        const errOut =
+          deployErr instanceof Error
+            ? `${deployErr.message} ${((deployErr as Error & { stdout?: string; stderr?: string }).stdout || '')} ${((deployErr as Error & { stdout?: string; stderr?: string }).stderr || '')}`
+            : String(deployErr);
+        const needsLogin = /not logged in|authentication error|Failed to authenticate|login/i.test(errOut);
+        res.status(needsLogin ? 401 : 500).json({
+          ok: false,
+          needsLogin,
+          localPreviewUrl: '/mobile-preview/',
+          error: needsLogin
+            ? '本地加密打包已完成，但本机尚未登录 Firebase CLI。请在终端运行 `npx -y firebase-tools@latest login` 完成 Google 账号授权后，再点一次发布即可上线。'
+            : `Firebase 部署失败：${errOut.slice(0, 240)}`,
+        });
+      }
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : '发布手机只读图库失败',
+      });
     }
   });
 
@@ -3258,16 +3788,9 @@ async function startServer() {
           }
         }
         if (provider === 'zhipu') {
-          try {
-            const zOut = await recognizeWithZhipuOnly(imgB64, mimeType, promptText, tier, customSysPrompt);
-            primarySource = 'gemini-fast';
-            return zOut;
-          } catch (zErr) {
-            if (!activeLocalVlmBaseUrl) throw zErr;
-            const localOut = await recognizeWithLocalVlm(imgB64, mimeType, promptText, localModelOverride, customSysPrompt);
-            primarySource = 'local-vlm';
-            return localOut;
-          }
+          const zOut = await recognizeWithZhipuOnly(imgB64, mimeType, promptText, tier, customSysPrompt);
+          primarySource = 'gemini-fast';
+          return zOut;
         }
         if (provider === 'gemini') {
           await ensureGeminiUsageLoaded();
@@ -3349,28 +3872,6 @@ async function startServer() {
             'hd-verify',
             `${HD_VERIFY_SYSTEM_INSTRUCTION}\nRespond ONLY with a valid JSON object.`
           );
-        }
-      } else if (isZeroAiQuota) {
-        firstPass = await recognizeWithLocalVlm(
-          imageBase64,
-          mimeType,
-          userPrompt,
-          localModelOverride
-        );
-        primarySource = 'local-vlm';
-      } else if (engineMode === 'hybrid' && stagePrimaryProvider === 'auto-gemini-first' && activeLocalVlmBaseUrl) {
-        try {
-          firstPass = await recognizeWithLocalVlm(
-            imageBase64,
-            mimeType,
-            userPrompt,
-            localModelOverride
-          );
-          primarySource = 'local-vlm';
-        } catch (localErr) {
-          if (!hasAnyCloudAiKey()) throw localErr;
-          firstPass = await recognizeWithCloudAi(imageBase64, mimeType, userPrompt, 'fast');
-          primarySource = 'gemini-fast';
         }
       } else {
         firstPass = await callProviderWithFallback(stagePrimaryProvider, imageBase64, userPrompt, 'fast');

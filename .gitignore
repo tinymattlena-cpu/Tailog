@@ -10,3 +10,12 @@ coverage/
 data/
 .aistudio/
 firebase-applet-config.json
+
+# Private encrypted mobile gallery data (deployed via Firebase Hosting, never committed to Git)
+.firebase/
+mobile-gallery/firebase-web-config.json
+mobile-gallery/gallery.enc.json
+mobile-gallery/gallery-index.enc.json
+mobile-gallery/thumbs-*.enc.json
+mobile-gallery/auth.enc.json
+data/mobile-gallery-manifest.json

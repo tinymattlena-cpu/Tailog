@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Smartphone,
   Terminal,
   Trash2,
   Upload,
@@ -27,7 +28,10 @@ import {
   isRawFormat,
   isUnrecognizedPhoto,
   normalizeAircraftFamily,
+  normalizeAircraftModel,
   normalizeAirlineName,
+  OTHER_FAMILY_FILTER_VALUE,
+  partitionAircraftFamilies,
   type AircraftPhoto,
   type GalleryFilters,
   type RecordStatus,
@@ -58,6 +62,22 @@ interface GalleryViewProps {
   onBulkMarkVerified: (photoIds: string[]) => Promise<void>;
   onBulkMoveToReview: (photoIds: string[]) => Promise<void>;
   onClearAllTestRecords: () => Promise<void>;
+  onApplyMobileEdits?: (
+    edits: Array<{
+      photoId: string;
+      registration?: string;
+      airline?: string;
+      aircraftModel?: string;
+      aircraftFamily?: string;
+      icaoTypeCode?: string;
+      manufacturer?: string;
+      builtDate?: string;
+      aircraftAgeText?: string;
+      deleted?: boolean;
+      enrichedByDesktop?: boolean;
+      updatedAtMs: number;
+    }>
+  ) => Promise<{ updatedCount: number; deletedCount: number }>;
   onRevealPath?: (photo: AircraftPhoto) => void;
 }
 
@@ -166,6 +186,7 @@ export function GalleryView({
   onBulkMarkVerified,
   onBulkMoveToReview,
   onClearAllTestRecords,
+  onApplyMobileEdits,
   onRevealPath,
 }: GalleryViewProps) {
   const [visibleLimit, setVisibleLimit] = useState(GALLERY_PAGE_SIZE);
@@ -266,25 +287,35 @@ export function GalleryView({
   }, [airlines, photos]);
 
   const familyOptions = useMemo<SearchableSelectOption[]>(() => {
-    const counts = new Map<string, number>();
-    for (const p of photos) {
-      const fam = normalizeAircraftFamily(
-        p.aircraftFamily,
-        p.aircraftModel,
-        p.icaoTypeCode,
-        p.manufacturer
-      );
-      if (fam && fam !== '未分类') {
-        counts.set(fam, (counts.get(fam) || 0) + 1);
-      }
-    }
-    return families.map((f) => ({
-      value: f,
-      label: f,
-      count: counts.get(f),
-      aliases: collectAliases(f, FAMILY_SEARCH_ALIASES),
+    const { major, rare, shouldCollapseRare } = partitionAircraftFamilies(photos);
+    const opts: SearchableSelectOption[] = major.map((item) => ({
+      value: item.family,
+      label: item.family,
+      count: item.photoCount,
+      aliases: collectAliases(item.family, FAMILY_SEARCH_ALIASES),
     }));
-  }, [families, photos]);
+
+    if (shouldCollapseRare && rare.length > 0) {
+      const rarePhotoTotal = rare.reduce((sum, item) => sum + item.photoCount, 0);
+      const rareAliases = [
+        '其他',
+        '小众',
+        '冷门',
+        ...rare.flatMap((item) => [
+          item.family,
+          ...collectAliases(item.family, FAMILY_SEARCH_ALIASES),
+        ]),
+      ];
+      opts.push({
+        value: OTHER_FAMILY_FILTER_VALUE,
+        label: `其他机族（${rare.length} 种 · 均 <10 架）`,
+        count: rarePhotoTotal,
+        aliases: rareAliases,
+      });
+    }
+
+    return opts;
+  }, [photos]);
 
   const handleToggleSelectCard = (photoId: string, cardIndex: number, shiftKey: boolean) => {
     setConfirmBulkDelete(false);
@@ -326,6 +357,305 @@ export function GalleryView({
       setSelectedIds([]);
     } else {
       setSelectedIds(filteredPhotos.map((p) => p.id));
+    }
+  };
+
+  const [mobileModalOpen, setMobileModalOpen] = useState(false);
+  const [mobileProjectId, setMobileProjectId] = useState('');
+  const [mobilePasscode, setMobilePasscode] = useState('');
+  const [mobileShowPasscode, setMobileShowPasscode] = useState(false);
+  const [mobileHasPasscode, setMobileHasPasscode] = useState(false);
+  const [mobileUploadedIds, setMobileUploadedIds] = useState<Set<string>>(new Set());
+  const [mobileLiveUrl, setMobileLiveUrl] = useState('');
+  const [mobilePublishedInfo, setMobilePublishedInfo] = useState('');
+  const [mobilePublishing, setMobilePublishing] = useState(false);
+  const [mobileStatusMsg, setMobileStatusMsg] = useState<{ tone: 'info' | 'success' | 'error'; text: string } | null>(null);
+
+  const mobileCandidatePhotos = useMemo(() => {
+    const archivedOnly = photos.filter((p) => p.recordStatus !== 'test');
+    return archivedOnly.length > 0 ? archivedOnly : photos;
+  }, [photos]);
+
+  const pendingMobileUploadPhotos = useMemo(() => {
+    return mobileCandidatePhotos.filter((p) => !mobileUploadedIds.has(p.id));
+  }, [mobileCandidatePhotos, mobileUploadedIds]);
+
+  const openMobileGalleryModal = async () => {
+    setMobileModalOpen(true);
+    setMobileStatusMsg(null);
+    try {
+      const res = await fetch('/api/mobile-gallery/status');
+      const data = (await res.json()) as {
+        projectId?: string;
+        hasPasscode?: boolean;
+        liveUrl?: string;
+        publishedAt?: string;
+        photoCount?: number;
+        uploadedIds?: string[];
+      };
+      if (data.projectId) setMobileProjectId(data.projectId);
+      setMobileHasPasscode(Boolean(data.hasPasscode));
+      if (Array.isArray(data.uploadedIds)) {
+        setMobileUploadedIds(new Set(data.uploadedIds));
+      }
+      if (data.liveUrl) setMobileLiveUrl(data.liveUrl);
+      if (data.publishedAt && data.photoCount) {
+        setMobilePublishedInfo(
+          `上次同步：${new Date(data.publishedAt).toLocaleString('zh-CN')}（已上传 ${data.photoCount} 张）`
+        );
+      }
+    } catch {
+      // Ignore initial status error
+    }
+  };
+
+  const handleChangeMobilePasscodeOnly = async () => {
+    if (mobilePublishing) return;
+    const nextPass = mobilePasscode.trim();
+    if (nextPass.length < 4) {
+      setMobileStatusMsg({ tone: 'error', text: '请先在上方输入至少 4 位的新访问口令。' });
+      return;
+    }
+    setMobilePublishing(true);
+    setMobileStatusMsg({
+      tone: 'info',
+      text: '正在仅更新口令密钥信封（0 张图片重传，约 5~10 秒）...',
+    });
+    try {
+      const res = await fetch('/api/mobile-gallery/change-passcode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          newPasscode: nextPass,
+          projectId: mobileProjectId.trim() || undefined,
+        }),
+      });
+      const rawText = await res.text();
+      let data: { ok?: boolean; liveUrl?: string; message?: string; error?: string } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        throw new Error(`服务端返回异常（HTTP ${res.status}），请确认后端已重启。`);
+      }
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || '更改口令失败');
+      }
+      setMobileHasPasscode(true);
+      setMobilePasscode('');
+      if (data.liveUrl) setMobileLiveUrl(data.liveUrl);
+      setMobileStatusMsg({
+        tone: 'success',
+        text: data.message || '访问口令已单独更新并同步至线上（未重传任何图片）！',
+      });
+    } catch (err) {
+      setMobileStatusMsg({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '更改口令失败',
+      });
+    } finally {
+      setMobilePublishing(false);
+    }
+  };
+
+  const handlePullMobileEdits = async (silent = false) => {
+    if ((mobilePublishing && !silent) || !onApplyMobileEdits) return;
+    if (!silent) {
+      setMobilePublishing(true);
+      setMobileStatusMsg({ tone: 'info', text: '正在拉取手机端修改并用 63 万+ 机队库校核回传...' });
+    }
+    try {
+      const res = await fetch('/api/mobile-gallery/pull-edits', { method: 'POST' });
+      const rawText = await res.text();
+      let data: {
+        ok?: boolean;
+        count?: number;
+        enrichedCount?: number;
+        edits?: Array<{
+          photoId: string;
+          registration?: string;
+          airline?: string;
+          aircraftModel?: string;
+          aircraftFamily?: string;
+          icaoTypeCode?: string;
+          manufacturer?: string;
+          builtDate?: string;
+          aircraftAgeText?: string;
+          deleted?: boolean;
+          enrichedByDesktop?: boolean;
+          updatedAtMs: number;
+        }>;
+        error?: string;
+      } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        if (!silent) throw new Error(`服务端返回异常（HTTP ${res.status}），请确认后端已重启。`);
+        return;
+      }
+      if (!res.ok || !data.ok) {
+        if (!silent) throw new Error(data.error || '拉取手机端修改失败');
+        return;
+      }
+      const list = data.edits || [];
+      if (list.length === 0) {
+        if (!silent) setMobileStatusMsg({ tone: 'info', text: '云端暂无新的手机端修改记录。' });
+        return;
+      }
+      const applied = await onApplyMobileEdits(list);
+      const enrichedNote = data.enrichedCount
+        ? `，已用机队库校准 ${data.enrichedCount} 条并加密回传手机端`
+        : '';
+      if (!silent) {
+        setMobileStatusMsg({
+          tone: 'success',
+          text:
+            applied.updatedCount > 0 || applied.deletedCount > 0 || (data.enrichedCount || 0) > 0
+              ? `双向同步完成：电脑更新 ${applied.updatedCount} 张、删除 ${applied.deletedCount} 张${enrichedNote}！`
+              : `已读取 ${list.length} 条手机端记录，电脑与手机均已是最新校准状态。`,
+        });
+      }
+    } catch (err) {
+      if (!silent) {
+        setMobileStatusMsg({
+          tone: 'error',
+          text: err instanceof Error ? err.message : '拉取手机端修改失败',
+        });
+      }
+    } finally {
+      if (!silent) setMobilePublishing(false);
+    }
+  };
+
+  // 电脑端在线时每 45 秒静默自动同步一次手机端修改，查机队库补全后自动回传给手机
+  useEffect(() => {
+    if (!onApplyMobileEdits) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void handlePullMobileEdits(true);
+      }
+    }, 45_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onApplyMobileEdits]);
+
+  const handlePublishMobileGallery = async (localOnly = false) => {
+    if (mobilePublishing) return;
+    if (pendingMobileUploadPhotos.length === 0) {
+      setMobileStatusMsg({
+        tone: 'info',
+        text: `全部 ${mobileCandidatePhotos.length} 张照片均已上传过，无需重复上传。如需修改访问口令，请直接点击下方「仅更改访问口令」。`,
+      });
+      return;
+    }
+    setMobilePublishing(true);
+    try {
+      // 发布至手机图库前同步执行与电脑端一致的航司、机族、机型规范化，且仅传输未上传过的新照片
+      const targetPhotos = pendingMobileUploadPhotos.map((p) => ({
+        ...p,
+        airline: normalizeAirlineName(p.airline),
+        aircraftFamily: normalizeAircraftFamily(
+          p.aircraftFamily,
+          p.aircraftModel,
+          p.icaoTypeCode,
+          p.manufacturer
+        ),
+        aircraftModel: normalizeAircraftModel(
+          p.aircraftModel,
+          p.icaoTypeCode,
+          p.aircraftFamily
+        ),
+      }));
+      const sessionId = `mg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const CHUNK_SIZE = 150;
+
+      // 1. 分批增量传输未上传过的新照片
+      for (let i = 0; i < targetPhotos.length; i += CHUNK_SIZE) {
+        const slice = targetPhotos.slice(i, i + CHUNK_SIZE);
+        setMobileStatusMsg({
+          tone: 'info',
+          text: `正在增量传输新照片（${Math.min(i + slice.length, targetPhotos.length)} / ${targetPhotos.length} 张，已跳过 ${mobileUploadedIds.size} 张已上传）...`,
+        });
+        const stageRes = await fetch('/api/mobile-gallery/stage-chunk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId,
+            reset: i === 0,
+            photos: slice,
+          }),
+        });
+        const stageText = await stageRes.text();
+        let stageData: { ok?: boolean; error?: string } = {};
+        try {
+          stageData = JSON.parse(stageText) as { ok?: boolean; error?: string };
+        } catch {
+          throw new Error(`分片传输异常（HTTP ${stageRes.status}），请确认后端已重启加载最新版本。`);
+        }
+        if (!stageRes.ok || !stageData.ok) {
+          throw new Error(stageData.error || `分片传输失败（HTTP ${stageRes.status}）`);
+        }
+      }
+
+      // 2. 触发后端增量分片加密与 Firebase Hosting 部署
+      setMobileStatusMsg({
+        tone: 'info',
+        text: localOnly
+          ? `正在增量加密打包 ${targetPhotos.length} 张新照片...`
+          : `正在增量加密 ${targetPhotos.length} 张新照片并发布至 Google Firebase Hosting...`,
+      });
+      const res = await fetch('/api/mobile-gallery/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          passcode: mobilePasscode.trim() || undefined,
+          projectId: mobileProjectId.trim() || undefined,
+          localOnly,
+        }),
+      });
+      const rawText = await res.text();
+      let data: {
+        ok?: boolean;
+        liveUrl?: string;
+        localPreviewUrl?: string;
+        addedCount?: number;
+        skippedCount?: number;
+        photoCount?: number;
+        shardCount?: number;
+        error?: string;
+      } = {};
+      try {
+        data = JSON.parse(rawText) as typeof data;
+      } catch {
+        throw new Error(`服务端返回了非 JSON 响应（HTTP ${res.status}），请确认已重启 tailog 后端服务。`);
+      }
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || '发布失败');
+      }
+      if (mobilePasscode.trim()) {
+        setMobileHasPasscode(true);
+        setMobilePasscode('');
+      }
+      setMobileUploadedIds((prev) => {
+        const next = new Set(prev);
+        for (const p of targetPhotos) next.add(p.id);
+        return next;
+      });
+      if (data.liveUrl) setMobileLiveUrl(data.liveUrl);
+      setMobilePublishedInfo(`刚刚同步（累计 ${data.photoCount || mobileCandidatePhotos.length} 张 · ${data.shardCount || 1} 个加密分片）`);
+      setMobileStatusMsg({
+        tone: 'success',
+        text: localOnly
+          ? `本地增量加密成功（新增 ${data.addedCount ?? targetPhotos.length} 张，累计 ${data.photoCount} 张）！`
+          : `增量发布成功（本次新增 ${data.addedCount ?? targetPhotos.length} 张，累计 ${data.photoCount} 张）！已上传老照片均自动跳过。`,
+      });
+    } catch (err) {
+      setMobileStatusMsg({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '发布失败',
+      });
+    } finally {
+      setMobilePublishing(false);
     }
   };
 
@@ -449,6 +779,15 @@ export function GalleryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void openMobileGalleryModal()}
+            className="px-3.5 py-2 text-sm font-medium text-[#2563EB] bg-blue-50 border border-blue-200/80 hover:bg-blue-100 rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Smartphone className="w-4 h-4" />
+            <span>手机只读图库</span>
+          </button>
+
           <div className="relative" ref={exportMenuRef}>
             <button
               type="button"
@@ -1317,6 +1656,168 @@ export function GalleryView({
             </div>
           )}
         </>
+      )}
+
+      {mobileModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4"
+          onClick={() => !mobilePublishing && setMobileModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md bg-white border border-[#E4E4E7] rounded-2xl p-5 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-[#09090B] flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-[#2563EB]" />
+                  <span>发布手机只读图库（Firebase Hosting）</span>
+                </h3>
+                <p className="text-xs text-[#71717A] mt-1">
+                  AES-256 端到端口令加密 · 异地 4G/5G 随时浏览 · 电脑关机也能看
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={mobilePublishing}
+                onClick={() => setMobileModalOpen(false)}
+                className="p-1 text-[#71717A] hover:text-[#09090B] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {mobilePublishedInfo && (
+              <div className="text-[11px] text-[#52525B] bg-[#FAFAFA] border border-[#E4E4E7] rounded-lg px-3 py-2">
+                {mobilePublishedInfo}
+              </div>
+            )}
+
+            <div className="space-y-3 text-xs">
+              <label className="block space-y-1">
+                <span className="font-medium text-[#27272A]">Firebase Project ID</span>
+                <input
+                  type="text"
+                  value={mobileProjectId}
+                  onChange={(e) => setMobileProjectId(e.target.value)}
+                  placeholder="例如 tailog-gallery-202612"
+                  className="w-full px-3 py-2 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-[#27272A]">手机访问口令（至少 4 位）</span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileShowPasscode((v) => !v)}
+                    className="text-[11px] text-[#2563EB] hover:underline cursor-pointer"
+                  >
+                    {mobileShowPasscode ? '隐藏口令' : '显示明文防输错'}
+                  </button>
+                </div>
+                <input
+                  type={mobileShowPasscode ? 'text' : 'password'}
+                  value={mobilePasscode}
+                  onChange={(e) => setMobilePasscode(e.target.value)}
+                  placeholder={mobileHasPasscode ? '输入新口令可单独修改，留空保持不变' : '设置手机解锁口令'}
+                  className="w-full px-3 py-2 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                />
+              </label>
+            </div>
+
+            {mobileStatusMsg && (
+              <div
+                className={`text-xs rounded-lg px-3 py-2.5 leading-relaxed ${
+                  mobileStatusMsg.tone === 'error'
+                    ? 'bg-red-50 text-[#DC2626] border border-red-200/80'
+                    : mobileStatusMsg.tone === 'success'
+                      ? 'bg-green-50 text-[#15803D] border border-green-200/80'
+                      : 'bg-blue-50 text-[#1D4ED8] border border-blue-200/80'
+                }`}
+              >
+                {mobileStatusMsg.text}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                disabled={mobilePublishing || pendingMobileUploadPhotos.length === 0}
+                onClick={() => void handlePublishMobileGallery(false)}
+                className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#27272A] disabled:opacity-45 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
+              >
+                {mobilePublishing
+                  ? '处理中...'
+                  : pendingMobileUploadPhotos.length === 0
+                    ? `全部 ${mobileCandidatePhotos.length} 张已同步（无新增，防重复上传）`
+                    : `增量发布新增照片到 Firebase（新增 ${pendingMobileUploadPhotos.length} 张 · 跳过 ${mobileUploadedIds.size} 张）`}
+              </button>
+
+              <button
+                type="button"
+                disabled={mobilePublishing || mobilePasscode.trim().length < 4 || mobileUploadedIds.size === 0}
+                onClick={() => void handleChangeMobilePasscodeOnly()}
+                className="w-full py-2 px-4 text-xs font-semibold text-[#2563EB] bg-blue-50 hover:bg-blue-100 border border-blue-200/80 disabled:opacity-45 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
+              >
+                仅更改访问口令（免重传图片 · 秒级生效）
+              </button>
+
+              {onApplyMobileEdits && (
+                <button
+                  type="button"
+                  disabled={mobilePublishing || mobileUploadedIds.size === 0}
+                  onClick={() => void handlePullMobileEdits(false)}
+                  className="w-full py-2 px-4 text-xs font-semibold text-[#15803D] bg-green-50 hover:bg-green-100 border border-green-200/80 disabled:opacity-45 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
+                >
+                  立即拉取手机修改 · 机队库校核并回传手机
+                </button>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={mobilePublishing || pendingMobileUploadPhotos.length === 0}
+                  onClick={() => void handlePublishMobileGallery(true)}
+                  className="flex-1 py-2 px-3 text-xs font-medium text-[#3F3F46] bg-[#F4F4F5] hover:bg-[#E4E4E7] disabled:opacity-45 rounded-lg cursor-pointer"
+                >
+                  仅本地增量打包
+                </button>
+                <a
+                  href="/mobile-preview/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="py-2 px-3 text-xs font-medium text-[#2563EB] bg-blue-50 hover:bg-blue-100 rounded-lg whitespace-nowrap"
+                >
+                  打开本机预览
+                </a>
+              </div>
+            </div>
+
+            {mobileLiveUrl && (
+              <div className="pt-2 border-t border-[#F4F4F5] flex items-center justify-between gap-2 text-xs">
+                <a
+                  href={mobileLiveUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-mono text-[#2563EB] hover:underline truncate"
+                >
+                  {mobileLiveUrl}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(mobileLiveUrl);
+                    setMobileStatusMsg({ tone: 'success', text: '已复制手机图库固定网址！' });
+                  }}
+                  className="px-2.5 py-1 text-[11px] font-medium bg-[#F4F4F5] hover:bg-[#E4E4E7] rounded-md shrink-0 cursor-pointer"
+                >
+                  复制链接
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

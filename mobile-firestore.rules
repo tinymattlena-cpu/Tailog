@@ -1,0 +1,110 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structure:
+//
+// Collection: mobile_edits
+// Document ID: {photoId} (string, 1..128 chars, matches photoId field)
+// Fields:
+//   - photoId: string (required, immutable, 1..128 chars, must equal document ID)
+//     Identifier of the photo being patched.
+//   - iv: string (required, 12..64 chars)
+//     AES-256-GCM initialization vector (encoded).
+//   - ciphertext: string (required, 20..8192 chars)
+//     Client-side AES-256-GCM encrypted photo metadata patch; no plaintext PII.
+//   - updatedAtMs: int (required, > 1700000000000)
+//     Client-side epoch timestamp in milliseconds used by desktop merge logic.
+//   - editToken: string (required, exact shared write token match)
+//     Shared edit authorization token required for create/update operations.
+//
+// Access Pattern:
+//   - Public read is explicitly enabled because all user photo metadata is
+//     client-side AES-256-GCM encrypted ciphertext with no plaintext PII.
+//   - Writes (create/update) are append/overwrite-only patches validated by
+//     strict schema, type, size, and editToken checks.
+//   - Deletes are permanently disabled; desktop reconciles edits by updatedAtMs.
+//   - All other collections and subcollections are denied by default.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that all required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate string type and length bounds
+    function validStringLength(value, minLen, maxLen) {
+      return value is string &&
+             value.size() >= minLen &&
+             value.size() <= maxLen;
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate the shared mobile edit token
+    function isValidEditToken(token) {
+      return token is string &&
+             token == '802daf2c7c429eb68eca45682558fc9d7ceb6e013e1bfd7346800e138397ccf1';
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidMobileEdit(data, photoId) {
+      let allowedFields = ['photoId', 'iv', 'ciphertext', 'updatedAtMs', 'editToken'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasRequiredFields(allowedFields) &&
+             validStringLength(data.photoId, 1, 128) &&
+             data.photoId == photoId &&
+             validStringLength(data.iv, 12, 64) &&
+             validStringLength(data.ciphertext, 20, 8192) &&
+             data.updatedAtMs is int &&
+             data.updatedAtMs > 1700000000000 &&
+             isValidEditToken(data.editToken);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /mobile_edits/{photoId} {
+      // All photo metadata is client-side AES-256-GCM encrypted ciphertext (no plaintext PII)
+      allow read: if true;
+
+      // Strictly validated create and overwrite-only update patches
+      allow create: if isValidMobileEdit(request.resource.data, photoId);
+      allow update: if isValidMobileEdit(request.resource.data, photoId) &&
+                       areImmutableFieldsUnchanged(['photoId']);
+
+      // Edits are append/overwrite-only; desktop merges by updatedAtMs
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny Fallback
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
