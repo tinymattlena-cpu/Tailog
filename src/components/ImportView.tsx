@@ -56,8 +56,6 @@ interface ImportViewProps {
   syncingFleetDb: boolean;
   scanningProgress: { active: boolean; scanned: number; total: number; label?: string };
   isSignedIn: boolean;
-  localUnsyncedCount: number;
-  migratingLocal: boolean;
   folderSession: OpenedFolderSession | null;
   scanningFolder: boolean;
   folderScannedCount: number;
@@ -75,7 +73,6 @@ interface ImportViewProps {
   onCommitAllPendingQueue: (targetStatus: RecordStatus) => Promise<void>;
   onClearCompleted: () => void;
   onOpenArchivedPhoto: (photoId: string) => void;
-  onMigrateLocalToCloud: () => void;
   onSignIn: () => void;
   onGoLocalModel: () => void;
   onRefreshEnvCheck: () => Promise<void>;
@@ -220,8 +217,6 @@ export function ImportView({
   syncingFleetDb,
   scanningProgress,
   isSignedIn,
-  localUnsyncedCount,
-  migratingLocal,
   folderSession,
   scanningFolder,
   folderScannedCount,
@@ -239,7 +234,6 @@ export function ImportView({
   onCommitAllPendingQueue,
   onClearCompleted,
   onOpenArchivedPhoto,
-  onMigrateLocalToCloud,
   onSignIn,
   onGoLocalModel,
   onRefreshEnvCheck,
@@ -1104,40 +1098,19 @@ export function ImportView({
         )}
       </section>
 
-      {/* Account / Cloud Sync Strip (shown only when relevant) */}
+      {/* Account Restore Strip (only for restoring previous cloud archive records) */}
       {isFirebaseConfigured && !isSignedIn && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-white border border-[#E4E4E7] rounded-xl text-xs">
           <div className="text-[#52525B]">
             当前处于<span className="font-medium text-[#09090B]">免登录本机保存模式</span>
-            （识别档案持久保存在浏览器本地）。如需多设备云端同步，可随时登录 Google 账号。
+            （识别档案持久保存在浏览器本地）。如需恢复之前保存的云端归档记录，可登录 Google 账号。
           </div>
           <button
             type="button"
             onClick={onSignIn}
             className="px-3.5 py-1.5 text-xs font-medium text-[#2563EB] bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
           >
-            Google 登录同步
-          </button>
-        </div>
-      )}
-
-      {localUnsyncedCount > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-white border border-[#E4E4E7] rounded-xl text-xs">
-          <div className="text-[#52525B]">
-            当前图库共有{' '}
-            <span className="font-mono font-semibold text-[#09090B] tabular-nums">
-              {localUnsyncedCount}
-            </span>{' '}
-            条航拍记录，可将新增照片一键增量同步至 Google 在线表格。
-          </div>
-          <button
-            type="button"
-            disabled={migratingLocal}
-            onClick={onMigrateLocalToCloud}
-            className="px-3.5 py-1.5 text-xs font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto"
-          >
-            <CloudUpload className="w-3.5 h-3.5" />
-            <span>{migratingLocal ? '同步至谷歌表格中...' : '一键同步至谷歌表格'}</span>
+            登录恢复归档
           </button>
         </div>
       )}

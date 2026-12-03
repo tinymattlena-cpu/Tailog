@@ -552,7 +552,6 @@ export default function App() {
   const [cloudPhotos, setCloudPhotos] = useState<AircraftPhoto[]>([]);
   const [localPhotos, setLocalPhotos] = useState<AircraftPhoto[]>([]);
   const [loadingPhotos, setLoadingPhotos] = useState(true);
-  const [migratingLocal, setMigratingLocal] = useState(false);
 
   const [filters, setFilters] = useState<GalleryFilters>(DEFAULT_FILTERS);
   const [importSettings, setImportSettings] = useState<ImportSettings>(DEFAULT_IMPORT_SETTINGS);
@@ -2931,69 +2930,6 @@ export default function App() {
     showToast('已退出云端账号，已切换为本机图库视图', 'info');
   }, [showToast]);
 
-  const handleMigrateLocalToCloud = useCallback(async () => {
-    if (activePhotos.length === 0) {
-      showToast('当前图库暂无可同步的记录', 'info');
-      return;
-    }
-    setMigratingLocal(true);
-    try {
-      // Strip heavy base64 thumbnailDataUrl so syncing thousands of rows stays lightweight (~1MB vs >300MB)
-      const payload = activePhotos.map((p) => {
-        const { thumbnailDataUrl: _ignoredThumb, ...metaOnly } = p;
-        return {
-          ...metaOnly,
-          airline: normalizeAirlineName(p.airline),
-          aircraftFamily: normalizeAircraftFamily(
-            p.aircraftFamily,
-            p.aircraftModel,
-            p.icaoTypeCode,
-            p.manufacturer
-          ),
-        };
-      });
-      const res = await fetch('/api/sync-google-sheet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ photos: payload }),
-      });
-      const rawText = await res.text();
-      let data: {
-        ok?: boolean;
-        addedCount?: number;
-        skippedCount?: number;
-        error?: string;
-      } = {};
-      try {
-        data = JSON.parse(rawText);
-      } catch {
-        throw new Error(
-          res.status === 413
-            ? '请求数据过大，超出服务端限制'
-            : `服务端返回非 JSON 响应 (HTTP ${res.status})`
-        );
-      }
-      if (!res.ok || !data.ok) {
-        throw new Error(data.error || `同步失败 (HTTP ${res.status})`);
-      }
-      if ((data.addedCount || 0) === 0) {
-        showToast(`Google 表格已是最新（${data.skippedCount || 0} 条记录均已同步）`, 'info');
-      } else {
-        showToast(
-          `已将 ${data.addedCount} 条新增航拍记录同步至 Google 表格（跳过 ${data.skippedCount || 0} 条已存在）`,
-          'success'
-        );
-      }
-    } catch (err) {
-      showToast(
-        `同步至 Google 表格失败：${err instanceof Error ? err.message.slice(0, 120) : String(err)}`,
-        'error'
-      );
-    } finally {
-      setMigratingLocal(false);
-    }
-  }, [activePhotos, showToast]);
-
   const handleSaveEdit = useCallback(
     async (photoId: string, updates: EditablePhotoMetadata) => {
       const target = activePhotos.find((p) => p.id === photoId);
@@ -4087,8 +4023,6 @@ export default function App() {
             syncingFleetDb={syncingFleetDb}
             scanningProgress={scanningProgress}
             isSignedIn={Boolean(user)}
-            localUnsyncedCount={activePhotos.length}
-            migratingLocal={migratingLocal}
             folderSession={folderSession}
             scanningFolder={scanningFolder}
             folderScannedCount={folderScannedCount}
@@ -4108,7 +4042,6 @@ export default function App() {
             onCommitAllPendingQueue={handleCommitAllPendingQueue}
             onClearCompleted={handleClearCompleted}
             onOpenArchivedPhoto={(photoId) => setSelectedPhotoId(photoId)}
-            onMigrateLocalToCloud={handleMigrateLocalToCloud}
             onSignIn={handleSignIn}
             onGoLocalModel={() => setActiveTab('local-model')}
             onRefreshEnvCheck={refreshEnvCheck}

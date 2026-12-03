@@ -49,13 +49,24 @@ export function TopBar({
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E4E4E7]">
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-6">
-        {/* Zone 1: Single-element brand wordmark */}
+        {/* Zone 1: Brand wordmark with cobalt takeoff pointer emblem */}
         <button
           type="button"
           onClick={() => onSelectTab('gallery')}
-          className="font-display text-lg font-bold tracking-tight text-[#09090B] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] rounded-md px-1 -ml-1"
+          className="group inline-flex items-start font-display text-lg font-bold tracking-tight text-[#16202F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1664D8] rounded-md px-1 -ml-1"
         >
-          Tailog
+          <span>Tailog</span>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            aria-hidden="true"
+            className="w-3 h-3 ml-0.5 -mt-0.5 text-[#1664D8] transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+          >
+            <path
+              d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.28L2.64 9.52a1.15 1.15 0 0 0 .08 2.16l7.52 2.38 2.38 7.52a1.15 1.15 0 0 0 2.16.08l7.22-17.52a1.2 1.2 0 0 0-.58-1.56Z"
+              fill="currentColor"
+            />
+          </svg>
         </button>
 
         {/* Zone 2: 5 clean single-line text nav links */}
@@ -127,7 +138,7 @@ export function TopBar({
                       {user.displayName || '已登录用户'}
                     </p>
                     <p className="text-xs text-[#71717A] truncate mt-0.5">{user.email}</p>
-                    <p className="text-xs text-[#16A34A] mt-1">云端图库已开启实时同步</p>
+                    <p className="text-xs text-[#16A34A] mt-1">已连接历史云端归档记录</p>
                   </div>
                   <button
                     type="button"
@@ -148,9 +159,10 @@ export function TopBar({
               type="button"
               onClick={onSignIn}
               disabled={signingIn}
+              title="登录 Google 账号以恢复之前的云端归档记录"
               className="px-4 py-2 text-sm font-medium text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB] focus-visible:ring-offset-2"
             >
-              {signingIn ? '正在登录...' : 'Google 登录同步'}
+              {signingIn ? '正在登录...' : '登录恢复归档'}
             </button>
           )}
         </div>
