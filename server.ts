@@ -1781,6 +1781,24 @@ async function startServer() {
 
   const app = express();
   app.use(express.json({ limit: '32mb' }));
+  app.use((err: unknown, _req: Request, res: Response, next: express.NextFunction) => {
+    if (!err) {
+      next();
+      return;
+    }
+    const errObj = err as { type?: string; status?: number; message?: string };
+    if (errObj.type === 'entity.too.large' || errObj.status === 413) {
+      res.status(413).json({ error: '请求数据体积超过 32MB 上限，请减少单批提交内容。' });
+      return;
+    }
+    if (errObj.type === 'entity.parse.failed' || errObj.status === 400) {
+      res.status(400).json({ error: '请求 JSON 格式无效。' });
+      return;
+    }
+    res.status(errObj.status || 500).json({
+      error: errObj.message || '服务端请求处理失败',
+    });
+  });
 
   app.get('/api/config', async (req: Request, res: Response) => {
     await ensureGeminiUsageLoaded();
@@ -2677,6 +2695,161 @@ async function startServer() {
 
   // One-click incremental sync of newly archived photos to Google Sheets
   const TARGET_GSHEET_ID = '1_94lSVKyTw-ecUVGws9nDTJXNuueJDRxjF1Xqq-Bi3U';
+  // Fast local 630k+ FleetDB batch auto-audit for archived photos (zero AI quota, <1s for thousands)
+  app.post('/api/audit-fleet-batch', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        items?: Array<{
+          id?: string;
+          registration?: string;
+          aircraftModel?: string;
+          aircraftFamily?: string;
+          icaoTypeCode?: string;
+          manufacturer?: string;
+          airline?: string;
+          confidence?: string;
+          capturedDate?: string;
+        }>;
+      };
+      const items = Array.isArray(body.items) ? body.items.slice(0, 600) : [];
+      if (items.length === 0) {
+        res.json({ ok: true, results: [] });
+        return;
+      }
+
+      await initFleetDatabase();
+      const fleetLoaded = getFleetDbStatus().loadedCount > 10000;
+
+      const results = await Promise.all(
+        items.map(async (item) => {
+          const id = String(item.id || '');
+          const rawReg = String(item.registration || '').trim();
+          const curModel = String(item.aircraftModel || '').trim();
+          const curFamily = String(item.aircraftFamily || '').trim();
+          const curIcao = String(item.icaoTypeCode || '').trim().toUpperCase();
+          const curMfg = String(item.manufacturer || '').trim();
+          const curAirline = String(item.airline || '').trim();
+          const curConf = String(item.confidence || '').trim();
+          const capturedDate = String(item.capturedDate || '').trim();
+
+          if (!rawReg || rawReg === '未识别' || rawReg.toUpperCase() === 'UNKNOWN') {
+            return {
+              id,
+              status: 'flag' as const,
+              category: 'unidentified' as const,
+              reason: '注册号未识别，建议人工补录或重新识别',
+            };
+          }
+
+          const verified = await verifyFleetZeroAiQuota({
+            registration: rawReg,
+            candidates: [],
+            visualModel: curModel,
+            visualFamily: curFamily,
+            visualAirline: curAirline,
+            capturedDate: capturedDate || undefined,
+            allowOnlineFallback: false,
+          });
+
+          if (verified.conflictDetected) {
+            return {
+              id,
+              status: 'flag' as const,
+              category: 'conflict' as const,
+              conflictType: verified.conflictType || 'family-mismatch',
+              reason:
+                verified.resolutionTrace ||
+                `与全球机队库严重冲突（库内登记为 ${verified.aircraftModel || verified.aircraftFamily || '其他机型'}），疑似注册号误读`,
+            };
+          }
+
+          if (!verified.found) {
+            if (fleetLoaded) {
+              return {
+                id,
+                status: 'flag' as const,
+                category: 'not-found' as const,
+                reason:
+                  curConf === 'low'
+                    ? '低置信度且 63 万全球机队库查无此号，疑似 AI 误读'
+                    : '63 万全球机队库查无此注册号，疑似 AI 误读或新交付机，建议复核',
+              };
+            }
+            return {
+              id,
+              status: curConf === 'low' ? ('flag' as const) : ('pass' as const),
+              category: curConf === 'low' ? ('low-confidence' as const) : ('ok' as const),
+              reason: curConf === 'low' ? '识别置信度较低，建议人工复核' : '',
+            };
+          }
+
+          // Matched global fleet DB without conflict -> check if authoritative metadata should autofix missing/noisy fields
+          const patch: Record<string, string> = {};
+          const isUnknown = (v: string) =>
+            !v || /^(?:未知|未分类|未知机型|未知航司|unknown|n\/a)$/i.test(v);
+
+          if (verified.registration && verified.registration !== '未识别' && verified.registration !== rawReg) {
+            patch.registration = verified.registration;
+          }
+          if (verified.aircraftModel && (isUnknown(curModel) || curModel === '远距小目标')) {
+            patch.aircraftModel = verified.aircraftModel;
+          }
+          if (verified.aircraftFamily && isUnknown(curFamily)) {
+            patch.aircraftFamily = verified.aircraftFamily;
+          }
+          if (verified.icaoTypeCode && !curIcao) {
+            patch.icaoTypeCode = verified.icaoTypeCode;
+          }
+          if (verified.manufacturer && isUnknown(curMfg)) {
+            patch.manufacturer = verified.manufacturer;
+          }
+          if (verified.airline && isUnknown(curAirline)) {
+            patch.airline = verified.airline;
+          }
+          if (verified.builtDate) {
+            patch.builtDate = verified.builtDate;
+          }
+          if (verified.msn) {
+            patch.msn = verified.msn;
+          }
+
+          const hasMeaningfulFix = Boolean(
+            patch.registration ||
+              patch.aircraftModel ||
+              patch.aircraftFamily ||
+              patch.icaoTypeCode ||
+              patch.manufacturer ||
+              patch.airline
+          );
+
+          if (hasMeaningfulFix) {
+            return {
+              id,
+              status: 'autofix' as const,
+              category: 'autofix' as const,
+              reason: '已按 63 万全球机队库自动补全/规范化机型或航司信息',
+              patch,
+            };
+          }
+
+          return {
+            id,
+            status: 'pass' as const,
+            category: 'ok' as const,
+            reason: '',
+          };
+        })
+      );
+
+      res.json({ ok: true, results });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : '批量自动审核失败',
+      });
+    }
+  });
+
   const TARGET_GSHEET_NAME = '工作表1';
   app.post('/api/sync-google-sheet', async (req: Request, res: Response) => {
     try {
@@ -2956,23 +3129,71 @@ async function startServer() {
     );
   };
 
+  const stripAnsiCodes = (text: string) => text.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, '');
+
+  const extractFirebaseDeployError = (rawText: string) => {
+    const clean = stripAnsiCodes(rawText).replace(/\r\n/g, '\n').trim();
+    const lines = clean
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const errorLines = lines.filter((l) =>
+      /(?:^Error:|HTTP Error|ECONNRESET|ETIMEDOUT|ENOTFOUND|quota|permission|forbidden|unauthorized|failed|timed out)/i.test(
+        l
+      )
+    );
+    if (errorLines.length > 0) {
+      return errorLines.slice(-3).join(' | ').slice(0, 320);
+    }
+    return lines.slice(-4).join(' | ').slice(-320);
+  };
+
   const deployMobileHosting = async (projectId: string) => {
     const { execFile } = await import('node:child_process');
     const { promisify } = await import('node:util');
     const execFileAsync = promisify(execFile);
-    const { stdout, stderr } = await execFileAsync(
-      'npx',
-      ['-y', 'firebase-tools@latest', 'deploy', '--only', 'hosting', '--project', projectId],
-      {
-        cwd: __dirname,
-        shell: true,
-        maxBuffer: 16 * 1024 * 1024,
-        timeout: 240_000,
+
+    let lastErr: unknown = null;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const { stdout, stderr } = await execFileAsync(
+          'npx',
+          [
+            '-y',
+            'firebase-tools@latest',
+            'deploy',
+            '--only',
+            'hosting',
+            '--project',
+            projectId,
+            '--non-interactive',
+          ],
+          {
+            cwd: __dirname,
+            shell: true,
+            maxBuffer: 24 * 1024 * 1024,
+            timeout: 480_000,
+            env: {
+              ...process.env,
+              NO_COLOR: '1',
+              FORCE_COLOR: '0',
+            },
+          }
+        );
+        const combinedLog = stripAnsiCodes(`${stdout}\n${stderr}`);
+        const urlMatch = combinedLog.match(/Hosting URL:\s*(https:\/\/[^\s]+)/i);
+        return urlMatch ? urlMatch[1].trim() : `https://${projectId}.web.app`;
+      } catch (err) {
+        lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isAuthErr = /not logged in|authentication error|Failed to authenticate|login/i.test(
+          msg
+        );
+        if (isAuthErr || attempt >= 2) break;
+        await new Promise((r) => setTimeout(r, 3000));
       }
-    );
-    const combinedLog = `${stdout}\n${stderr}`;
-    const urlMatch = combinedLog.match(/Hosting URL:\s*(https:\/\/[^\s]+)/i);
-    return urlMatch ? urlMatch[1].trim() : `https://${projectId}.web.app`;
+    }
+    throw lastErr;
   };
 
   app.get('/api/mobile-gallery/status', async (_req: Request, res: Response) => {
@@ -3485,16 +3706,19 @@ async function startServer() {
       } catch (deployErr) {
         const errOut =
           deployErr instanceof Error
-            ? `${deployErr.message} ${((deployErr as Error & { stdout?: string; stderr?: string }).stdout || '')} ${((deployErr as Error & { stdout?: string; stderr?: string }).stderr || '')}`
+            ? `${deployErr.message}\n${((deployErr as Error & { stdout?: string; stderr?: string }).stdout || '')}\n${((deployErr as Error & { stdout?: string; stderr?: string }).stderr || '')}`
             : String(deployErr);
-        const needsLogin = /not logged in|authentication error|Failed to authenticate|login/i.test(errOut);
+        const cleanErr = extractFirebaseDeployError(errOut);
+        const needsLogin = /not logged in|authentication error|Failed to authenticate|login/i.test(
+          cleanErr || errOut
+        );
         res.status(needsLogin ? 401 : 500).json({
           ok: false,
           needsLogin,
           localPreviewUrl: '/mobile-preview/',
           error: needsLogin
             ? '本地加密打包已完成，但本机尚未登录 Firebase CLI。请在终端运行 `npx -y firebase-tools@latest login` 完成 Google 账号授权后，再点一次发布即可上线。'
-            : `Firebase 部署失败：${errOut.slice(0, 240)}`,
+            : `Firebase 部署失败：${cleanErr || '部署进程异常退出，请检查网络连接后重试'}`,
         });
       }
     } catch (err) {

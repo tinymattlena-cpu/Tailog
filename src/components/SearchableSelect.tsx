@@ -6,6 +6,8 @@ export interface SearchableSelectOption {
   label: string;
   count?: number;
   aliases?: string[];
+  /** Hidden in the default unfiltered dropdown menu, but still searchable when user types a query */
+  hiddenWhenEmpty?: boolean;
 }
 
 interface SearchableSelectProps {
@@ -122,7 +124,7 @@ export function SearchableSelect({
 
   const filteredOptions = useMemo(() => {
     const trimmed = query.trim();
-    if (!trimmed) return options;
+    if (!trimmed) return options.filter((opt) => !opt.hiddenWhenEmpty);
     return options
       .map((opt, idx) => ({
         opt,

@@ -2938,29 +2938,43 @@ export default function App() {
     }
     setMigratingLocal(true);
     try {
-      const payload = activePhotos.map((p) => ({
-        ...p,
-        airline: normalizeAirlineName(p.airline),
-        aircraftFamily: normalizeAircraftFamily(
-          p.aircraftFamily,
-          p.aircraftModel,
-          p.icaoTypeCode,
-          p.manufacturer
-        ),
-      }));
+      // Strip heavy base64 thumbnailDataUrl so syncing thousands of rows stays lightweight (~1MB vs >300MB)
+      const payload = activePhotos.map((p) => {
+        const { thumbnailDataUrl: _ignoredThumb, ...metaOnly } = p;
+        return {
+          ...metaOnly,
+          airline: normalizeAirlineName(p.airline),
+          aircraftFamily: normalizeAircraftFamily(
+            p.aircraftFamily,
+            p.aircraftModel,
+            p.icaoTypeCode,
+            p.manufacturer
+          ),
+        };
+      });
       const res = await fetch('/api/sync-google-sheet', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ photos: payload }),
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         ok?: boolean;
         addedCount?: number;
         skippedCount?: number;
         error?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          res.status === 413
+            ? '请求数据过大，超出服务端限制'
+            : `服务端返回非 JSON 响应 (HTTP ${res.status})`
+        );
+      }
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || '同步失败');
+        throw new Error(data.error || `同步失败 (HTTP ${res.status})`);
       }
       if ((data.addedCount || 0) === 0) {
         showToast(`Google 表格已是最新（${data.skippedCount || 0} 条记录均已同步）`, 'info');
@@ -3891,6 +3905,101 @@ export default function App() {
             onBulkMarkVerified={handleBulkMarkVerified}
             onBulkMoveToReview={handleBulkMoveToReview}
             onClearAllTestRecords={handleClearAllTestRecords}
+            onApplyAutoAudit={async (updates) => {
+              const photoMap = new Map(activePhotosRef.current.map((p) => [p.id, p]));
+              const nowMs = Date.now();
+              let applied = 0;
+              const localPatchedMap = new Map<string, AircraftPhoto>();
+              const cloudPatchedMap = new Map<string, AircraftPhoto>();
+
+              for (const u of updates) {
+                const existing = photoMap.get(u.photoId);
+                if (!existing) continue;
+                const nextPhoto: AircraftPhoto = {
+                  ...existing,
+                  ...(u.needsReview
+                    ? {
+                        verified: false,
+                        confidence: 'low' as const,
+                        ...(u.fleetConflictType
+                          ? {
+                              fleetConflict: true,
+                              fleetConflictType: u.fleetConflictType,
+                              fleetConflictDetail: u.recognitionNotes || '',
+                            }
+                          : {}),
+                      }
+                    : {}),
+                  ...(u.recognitionNotes !== undefined
+                    ? { recognitionNotes: u.recognitionNotes }
+                    : {}),
+                  ...(u.registration !== undefined ? { registration: u.registration } : {}),
+                  ...(u.aircraftModel !== undefined ? { aircraftModel: u.aircraftModel } : {}),
+                  ...(u.aircraftFamily !== undefined ? { aircraftFamily: u.aircraftFamily } : {}),
+                  ...(u.icaoTypeCode !== undefined ? { icaoTypeCode: u.icaoTypeCode } : {}),
+                  ...(u.manufacturer !== undefined ? { manufacturer: u.manufacturer } : {}),
+                  ...(u.airline !== undefined ? { airline: u.airline } : {}),
+                  ...(u.builtDate !== undefined ? { builtDate: u.builtDate } : {}),
+                  ...(u.msn !== undefined ? { msn: u.msn } : {}),
+                  updatedAtMs: nowMs,
+                };
+                applied += 1;
+                if (user && existing.storageOrigin === 'cloud') {
+                  cloudPatchedMap.set(nextPhoto.id, nextPhoto);
+                } else {
+                  localPatchedMap.set(nextPhoto.id, nextPhoto);
+                }
+              }
+
+              if (localPatchedMap.size > 0) {
+                await Promise.all(
+                  Array.from(localPatchedMap.values()).map((p) => saveLocalPhoto(p))
+                );
+                setLocalPhotos((prev) => prev.map((p) => localPatchedMap.get(p.id) || p));
+              }
+
+              if (cloudPatchedMap.size > 0 && user) {
+                setCloudPhotos((prev) => prev.map((p) => cloudPatchedMap.get(p.id) || p));
+                for (const u of updates) {
+                  const p = cloudPatchedMap.get(u.photoId);
+                  if (!p) continue;
+                  try {
+                    if (
+                      u.registration !== undefined ||
+                      u.aircraftModel !== undefined ||
+                      u.aircraftFamily !== undefined ||
+                      u.airline !== undefined
+                    ) {
+                      await updatePhotoMetadataInFirestore(p.id, {
+                        registration: p.registration,
+                        aircraftModel: p.aircraftModel,
+                        aircraftFamily: p.aircraftFamily,
+                        icaoTypeCode: p.icaoTypeCode,
+                        manufacturer: p.manufacturer,
+                        airline: p.airline,
+                        livery: p.livery,
+                        capturedAt: p.capturedAt,
+                        capturedDate: p.capturedDate,
+                        airportTag: p.airportTag,
+                        builtDate: p.builtDate,
+                        msn: p.msn,
+                        verified: p.verified,
+                      });
+                    }
+                    if (u.needsReview) {
+                      await updatePhotoNeedsReviewInFirestore(p.id);
+                    }
+                  } catch {
+                    // Continue applying remaining items
+                  }
+                }
+              }
+
+              if (applied > 0) {
+                showToast(`自动审核已同步更新 ${applied} 条归档记录`, 'success');
+              }
+              return applied;
+            }}
             onApplyMobileEdits={async (edits) => {
               let updatedCount = 0;
               let deletedCount = 0;

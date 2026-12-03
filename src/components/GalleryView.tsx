@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Check,
+  CheckCircle2,
   CheckSquare,
   ChevronDown,
   Download,
@@ -10,10 +12,12 @@ import {
   FlaskConical,
   FolderArchive,
   FolderOpen,
+  Loader2,
   Plane,
   Plus,
   RefreshCw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Smartphone,
   Terminal,
@@ -78,6 +82,22 @@ interface GalleryViewProps {
       updatedAtMs: number;
     }>
   ) => Promise<{ updatedCount: number; deletedCount: number }>;
+  onApplyAutoAudit?: (
+    updates: Array<{
+      photoId: string;
+      needsReview?: boolean;
+      fleetConflictType?: 'family-mismatch' | 'historical-reuse';
+      recognitionNotes?: string;
+      registration?: string;
+      aircraftModel?: string;
+      aircraftFamily?: string;
+      icaoTypeCode?: string;
+      manufacturer?: string;
+      airline?: string;
+      builtDate?: string;
+      msn?: string;
+    }>
+  ) => Promise<number>;
   onRevealPath?: (photo: AircraftPhoto) => void;
 }
 
@@ -145,9 +165,17 @@ const FAMILY_SEARCH_ALIASES: Array<[RegExp, string[]]> = [
   [/comac/i, ['商飞', '中国商飞', '国产']],
   [/embraer/i, ['巴航', '巴航工业']],
   [/bombardier/i, ['庞巴迪']],
-  [/atr/i, ['atr']],
+  [/atr/i, ['atr', '涡桨']],
   [/cessna/i, ['塞斯纳']],
   [/gulfstream/i, ['湾流']],
+  [/antonov/i, ['安东诺夫', '安124', 'an124']],
+  [/ilyushin/i, ['伊尔', 'il76', 'il96']],
+  [/md-?11|md-?80/i, ['麦道']],
+  [/dc-?10/i, ['道格拉斯']],
+  [/dash\s*8/i, ['冲8', 'q400', 'dhc8']],
+  [/dassault|falcon/i, ['达索', '猎鹰']],
+  [/xian\s*ma60/i, ['新舟', 'ma60']],
+  [/sukhoi/i, ['苏霍伊', 'ssj100']],
 ];
 
 function collectAliases(name: string, rules: Array<[RegExp, string[]]>): string[] {
@@ -187,6 +215,7 @@ export function GalleryView({
   onBulkMoveToReview,
   onClearAllTestRecords,
   onApplyMobileEdits,
+  onApplyAutoAudit,
   onRevealPath,
 }: GalleryViewProps) {
   const [visibleLimit, setVisibleLimit] = useState(GALLERY_PAGE_SIZE);
@@ -297,21 +326,22 @@ export function GalleryView({
 
     if (shouldCollapseRare && rare.length > 0) {
       const rarePhotoTotal = rare.reduce((sum, item) => sum + item.photoCount, 0);
-      const rareAliases = [
-        '其他',
-        '小众',
-        '冷门',
-        ...rare.flatMap((item) => [
-          item.family,
-          ...collectAliases(item.family, FAMILY_SEARCH_ALIASES),
-        ]),
-      ];
       opts.push({
         value: OTHER_FAMILY_FILTER_VALUE,
         label: `其他机族（${rare.length} 种 · 均 <10 架）`,
         count: rarePhotoTotal,
-        aliases: rareAliases,
+        aliases: ['其他', '小众', '冷门', 'other'],
       });
+      // Keep each rare family individually searchable when user types in the search box (e.g. "124" -> "Antonov An-124")
+      for (const item of rare) {
+        opts.push({
+          value: item.family,
+          label: item.family,
+          count: item.photoCount,
+          aliases: collectAliases(item.family, FAMILY_SEARCH_ALIASES),
+          hiddenWhenEmpty: true,
+        });
+      }
     }
 
     return opts;
@@ -370,6 +400,175 @@ export function GalleryView({
   const [mobilePublishedInfo, setMobilePublishedInfo] = useState('');
   const [mobilePublishing, setMobilePublishing] = useState(false);
   const [mobileStatusMsg, setMobileStatusMsg] = useState<{ tone: 'info' | 'success' | 'error'; text: string } | null>(null);
+
+  // Auto-audit archived photos modal state
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
+  const [auditSkipVerified, setAuditSkipVerified] = useState(true);
+  const [auditAutoFix, setAuditAutoFix] = useState(true);
+  const [auditFlagSuspicious, setAuditFlagSuspicious] = useState(true);
+  const [auditRunning, setAuditRunning] = useState(false);
+  const [auditProgress, setAuditProgress] = useState<{ done: number; total: number }>({
+    done: 0,
+    total: 0,
+  });
+  const [auditReport, setAuditReport] = useState<{
+    totalChecked: number;
+    skippedVerified: number;
+    passedCount: number;
+    autoFixedCount: number;
+    flaggedCount: number;
+    conflictCount: number;
+    notFoundCount: number;
+    unidentifiedCount: number;
+    error?: string;
+  } | null>(null);
+
+  const handleRunAutoAudit = async () => {
+    if (auditRunning) return;
+    const archivedList = photos.filter((p) => p.recordStatus === 'archived');
+    const targets = auditSkipVerified ? archivedList.filter((p) => !p.verified) : archivedList;
+    const skippedVerified = archivedList.length - targets.length;
+
+    if (targets.length === 0) {
+      setAuditReport({
+        totalChecked: 0,
+        skippedVerified,
+        passedCount: 0,
+        autoFixedCount: 0,
+        flaggedCount: 0,
+        conflictCount: 0,
+        notFoundCount: 0,
+        unidentifiedCount: 0,
+      });
+      return;
+    }
+
+    setAuditRunning(true);
+    setAuditReport(null);
+    setAuditProgress({ done: 0, total: targets.length });
+
+    let passedCount = 0;
+    let autoFixedCount = 0;
+    let flaggedCount = 0;
+    let conflictCount = 0;
+    let notFoundCount = 0;
+    let unidentifiedCount = 0;
+
+    const pendingUpdates: Array<{
+      photoId: string;
+      needsReview?: boolean;
+      fleetConflictType?: 'family-mismatch' | 'historical-reuse';
+      recognitionNotes?: string;
+      registration?: string;
+      aircraftModel?: string;
+      aircraftFamily?: string;
+      icaoTypeCode?: string;
+      manufacturer?: string;
+      airline?: string;
+      builtDate?: string;
+      msn?: string;
+    }> = [];
+
+    try {
+      const BATCH_SIZE = 400;
+      for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+        const chunk = targets.slice(i, i + BATCH_SIZE);
+        const res = await fetch('/api/audit-fleet-batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: chunk.map((p) => ({
+              id: p.id,
+              registration: p.registration,
+              aircraftModel: p.aircraftModel,
+              aircraftFamily: p.aircraftFamily,
+              icaoTypeCode: p.icaoTypeCode,
+              manufacturer: p.manufacturer,
+              airline: p.airline,
+              confidence: p.confidence,
+              capturedDate: p.capturedDate,
+            })),
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          results?: Array<{
+            id: string;
+            status: 'pass' | 'autofix' | 'flag';
+            category: string;
+            conflictType?: 'family-mismatch' | 'historical-reuse';
+            reason?: string;
+            patch?: Record<string, string>;
+          }>;
+        };
+        if (!res.ok || !data.ok || !Array.isArray(data.results)) {
+          throw new Error(data.error || `批量审核请求失败 (HTTP ${res.status})`);
+        }
+
+        for (const r of data.results) {
+          if (r.status === 'pass') {
+            passedCount += 1;
+          } else if (r.status === 'autofix') {
+            if (auditAutoFix && r.patch) {
+              autoFixedCount += 1;
+              pendingUpdates.push({
+                photoId: r.id,
+                ...r.patch,
+                recognitionNotes: r.reason || '自动审核已按全球机队库补全',
+              });
+            } else {
+              passedCount += 1;
+            }
+          } else if (r.status === 'flag') {
+            flaggedCount += 1;
+            if (r.category === 'conflict') conflictCount += 1;
+            else if (r.category === 'not-found') notFoundCount += 1;
+            else if (r.category === 'unidentified') unidentifiedCount += 1;
+
+            if (auditFlagSuspicious) {
+              pendingUpdates.push({
+                photoId: r.id,
+                needsReview: true,
+                fleetConflictType: r.conflictType,
+                recognitionNotes: r.reason || '自动审核标记：疑似识别错误，请人工复核',
+              });
+            }
+          }
+        }
+        setAuditProgress({ done: Math.min(i + chunk.length, targets.length), total: targets.length });
+      }
+
+      if (pendingUpdates.length > 0 && onApplyAutoAudit) {
+        await onApplyAutoAudit(pendingUpdates);
+      }
+
+      setAuditReport({
+        totalChecked: targets.length,
+        skippedVerified,
+        passedCount,
+        autoFixedCount,
+        flaggedCount,
+        conflictCount,
+        notFoundCount,
+        unidentifiedCount,
+      });
+    } catch (err) {
+      setAuditReport({
+        totalChecked: targets.length,
+        skippedVerified,
+        passedCount,
+        autoFixedCount,
+        flaggedCount,
+        conflictCount,
+        notFoundCount,
+        unidentifiedCount,
+        error: err instanceof Error ? err.message : '自动审核失败',
+      });
+    } finally {
+      setAuditRunning(false);
+    }
+  };
 
   const mobileCandidatePhotos = useMemo(() => {
     const archivedOnly = photos.filter((p) => p.recordStatus !== 'test');
@@ -779,6 +978,19 @@ export function GalleryView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <button
+            type="button"
+            disabled={photos.length === 0}
+            onClick={() => {
+              setAuditReport(null);
+              setAuditModalOpen(true);
+            }}
+            className="px-3.5 py-2 text-sm font-medium text-[#047857] bg-emerald-50 border border-emerald-200/80 hover:bg-emerald-100 disabled:opacity-40 rounded-lg transition-colors flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+          >
+            <ShieldCheck className="w-4 h-4" />
+            <span>自动审核归档</span>
+          </button>
+
           <button
             type="button"
             onClick={() => void openMobileGalleryModal()}
@@ -1816,6 +2028,195 @@ export function GalleryView({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Auto-Audit Archived Photos Modal */}
+      {auditModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !auditRunning && setAuditModalOpen(false)}
+        >
+          <div
+            className="bg-white border border-[#E4E4E7] rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-50 text-[#047857] flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-display text-base font-semibold text-[#09090B]">
+                    已归档照片自动审核（零 API 费用）
+                  </h3>
+                  <p className="text-xs text-[#71717A]">
+                    基于本地 63 万+ 全球民航机队库毫秒级批量核验，自动揪出误读与机族冲突
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={auditRunning}
+                onClick={() => setAuditModalOpen(false)}
+                aria-label="关闭弹窗"
+                className="p-1 text-[#71717A] hover:text-[#09090B] rounded-lg cursor-pointer disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 bg-[#FAFAFA] border border-[#E4E4E7] rounded-xl p-3.5 text-xs text-[#27272A]">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={auditSkipVerified}
+                  disabled={auditRunning}
+                  onChange={(e) => setAuditSkipVerified(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#047857] rounded cursor-pointer"
+                />
+                <span>跳过已人工核验的记录（保护您手工校对过的结果）</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={auditAutoFix}
+                  disabled={auditRunning}
+                  onChange={(e) => setAuditAutoFix(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#047857] rounded cursor-pointer"
+                />
+                <span>命中全球机队库且无冲突时，自动补全缺失的机型 / 航司 / ICAO</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={auditFlagSuspicious}
+                  disabled={auditRunning}
+                  onChange={(e) => setAuditFlagSuspicious(e.target.checked)}
+                  className="w-3.5 h-3.5 accent-[#047857] rounded cursor-pointer"
+                />
+                <span>将疑似错误（查无此号 / 机族严重冲突 / 未识别）自动标为「待复核」</span>
+              </label>
+            </div>
+
+            {auditRunning && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs text-[#52525B]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#047857]" />
+                    <span>正在对照 63 万+ 全球民航机队库批量审核...</span>
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {auditProgress.done} / {auditProgress.total}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full bg-[#F4F4F5] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#047857] transition-all duration-200"
+                    style={{
+                      width: `${
+                        auditProgress.total > 0
+                          ? Math.round((auditProgress.done / auditProgress.total) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {auditReport && (
+              <div
+                className={`rounded-xl border p-4 space-y-3 text-xs ${
+                  auditReport.error
+                    ? 'bg-red-50 border-red-200 text-[#B91C1C]'
+                    : 'bg-white border-[#E4E4E7] text-[#27272A]'
+                }`}
+              >
+                {auditReport.error ? (
+                  <p>{auditReport.error}</p>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between font-medium text-[#09090B]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-[#16A34A]" />
+                        <span>自动审核完成（共检 {auditReport.totalChecked} 条）</span>
+                      </span>
+                      {auditReport.skippedVerified > 0 && (
+                        <span className="text-[#71717A] font-normal">
+                          已跳过 {auditReport.skippedVerified} 条人工核验
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-lg bg-emerald-50/70 border border-emerald-200/70 py-2 px-1">
+                        <p className="font-mono text-lg font-semibold text-[#15803D] tabular-nums">
+                          {auditReport.passedCount}
+                        </p>
+                        <p className="text-[11px] text-[#52525B]">校验通过</p>
+                      </div>
+                      <div className="rounded-lg bg-blue-50/70 border border-blue-200/70 py-2 px-1">
+                        <p className="font-mono text-lg font-semibold text-[#1D4ED8] tabular-nums">
+                          {auditReport.autoFixedCount}
+                        </p>
+                        <p className="text-[11px] text-[#52525B]">自动补全校准</p>
+                      </div>
+                      <div className="rounded-lg bg-amber-50/80 border border-amber-200/80 py-2 px-1">
+                        <p className="font-mono text-lg font-semibold text-[#B45309] tabular-nums">
+                          {auditReport.flaggedCount}
+                        </p>
+                        <p className="text-[11px] text-[#52525B]">标为待复核</p>
+                      </div>
+                    </div>
+                    {auditReport.flaggedCount > 0 && (
+                      <div className="flex items-start gap-2 text-[11px] text-[#92400E] bg-amber-50/60 rounded-lg px-3 py-2">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#D97706]" />
+                        <span>
+                          异常明细：机队库查无此号 {auditReport.notFoundCount} 条 · 机族严重冲突{' '}
+                          {auditReport.conflictCount} 条 · 未识别 {auditReport.unidentifiedCount} 条
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              {auditReport && !auditReport.error && auditReport.flaggedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuditModalOpen(false);
+                    onUpdateFilters({ scope: 'review' });
+                  }}
+                  className="px-4 py-2 text-xs font-medium text-white bg-[#D97706] hover:bg-[#B45309] rounded-lg transition-colors cursor-pointer"
+                >
+                  查看待复核照片 ({auditReport.flaggedCount})
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={auditRunning}
+                onClick={() => void handleRunAutoAudit()}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#047857] hover:bg-[#065F46] disabled:opacity-50 rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1.5"
+              >
+                {auditRunning ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>审核中...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{auditReport ? '重新审核' : '开始自动审核'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
