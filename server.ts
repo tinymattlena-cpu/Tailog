@@ -3082,6 +3082,86 @@ async function startServer() {
     }
   });
 
+  // Update Firebase Hosting Project ID (persists to .env and optionally deploys immediately)
+  app.post('/api/mobile-gallery/change-project-id', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        projectId?: string;
+        deployNow?: boolean;
+      };
+      const nextProjectId = (typeof body.projectId === 'string' ? body.projectId : '')
+        .trim()
+        .toLowerCase();
+
+      if (!nextProjectId) {
+        res.status(400).json({ error: '请输入新的 Firebase Project ID。' });
+        return;
+      }
+      if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(nextProjectId)) {
+        res.status(400).json({
+          error:
+            'Firebase Project ID 格式无效：需 6–30 位，仅含小写字母、数字和连字符 (-)，必须以小写字母开头且不能以连字符结尾。',
+        });
+        return;
+      }
+
+      process.env.FIREBASE_HOSTING_PROJECT_ID = nextProjectId;
+      await persistEnvKeyValues({ FIREBASE_HOSTING_PROJECT_ID: nextProjectId });
+
+      const liveUrl = `https://${nextProjectId}.web.app`;
+
+      if (body.deployNow) {
+        try {
+          const deployedUrl = await deployMobileHosting(nextProjectId);
+          res.json({
+            ok: true,
+            projectId: nextProjectId,
+            liveUrl: deployedUrl || liveUrl,
+            deployed: true,
+            message: `Firebase Project ID 已更改为 ${nextProjectId} 并成功部署上线！`,
+          });
+          return;
+        } catch (deployErr) {
+          const errOut =
+            deployErr instanceof Error
+              ? `${deployErr.message}\n${((deployErr as Error & { stdout?: string; stderr?: string }).stdout || '')}\n${((deployErr as Error & { stdout?: string; stderr?: string }).stderr || '')}`
+              : String(deployErr);
+          const cleanErr = extractFirebaseDeployError(errOut);
+          const needsLogin = /not logged in|authentication error|Failed to authenticate|login/i.test(
+            cleanErr || errOut
+          );
+          const notFoundOrTaken = /not found|permission denied|does not exist|Failed to get Firebase project/i.test(
+            cleanErr || errOut
+          );
+          res.status(needsLogin ? 401 : 500).json({
+            ok: false,
+            projectId: nextProjectId,
+            liveUrl,
+            deployed: false,
+            error: needsLogin
+              ? '新 Project ID 已保存，但本机尚未登录 Firebase CLI，请先执行 `npx -y firebase-tools@latest login`。'
+              : notFoundOrTaken
+                ? `新 Project ID (${nextProjectId}) 已保存，但 Firebase 账号下尚未创建该项目或无权访问（可能与全球已有 ID 撞车），请先在 Firebase 控制台创建该项目或点击「随机生成防撞车 ID」。`
+                : `新 Project ID 已保存，但部署失败：${cleanErr || '请检查网络或项目权限后重试'}`,
+          });
+          return;
+        }
+      }
+
+      res.json({
+        ok: true,
+        projectId: nextProjectId,
+        liveUrl,
+        deployed: false,
+        message: `已将 Firebase Project ID 更新并保存为 ${nextProjectId}（固定网址将指向 ${liveUrl}）。`,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : '更改 Firebase Project ID 失败',
+      });
+    }
+  });
+
   // 单独更改手机图库访问口令（信封加密：仅重新加密 300 字节的 auth.enc.json，不重传任何图片分片！）
   app.post('/api/mobile-gallery/change-passcode', async (req: Request, res: Response) => {
     try {

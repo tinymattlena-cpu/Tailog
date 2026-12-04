@@ -8,34 +8,13 @@
 
 ## 一、如何安装与独立运行？
 
-### 方式一：最简单，推荐 Windows 用户
+### 方式一（最简易 · 强烈推荐）：直接让 AI 智能体一键全自动安装
 
-1. **先安装免费基础软件 Node.js**（只需要装这一次）
-   - 打开 [https://nodejs.org](https://nodejs.org)，点击页面上最大的绿色按钮（LTS 长期支持版）下载；
-   - 双击安装包，**一路点「下一步 / Next」** 装完即可（不用改任何选项）。
-2. **下载本软件**
-   - 回到当前 GitHub 页面，点击右上方绿色的 **`<> Code`** 按钮 → 点击 **`Download ZIP`**；
-   - 把下载好的压缩包解压到一个好找的文件夹（例如 `D:\Tailog`）。
-3. **双击启动**
-   - 打开解压出来的文件夹，双击 **`start-windows.bat`**；
-   - 首次运行会自动安装依赖并下载 63 万+ 全球民航机队库（约 1~2 分钟），完成后会**自动弹出浏览器**打开 `http://localhost:3000`。
-   - **创建桌面图标**：双击文件夹里的 **`create-desktop-shortcut.vbs`**，桌面会生成 **「Tailog 航拍归档」** 图标，以后直接双击即可后台静默启动并打开网页。
-   - **后台静默常驻 / 停止服务**：`start-tailog.ps1` 支持 `-NoBrowser` 参数，可配合 Windows 任务计划程序实现开机静默后台运行（完全独立，不依赖任何外部编辑器或终端窗口）；需要停止后台服务时，双击 **`stop-windows.bat`** 即可。
-
-> **macOS / Linux 用户**：解压后打开「终端」，进入目录执行：
-> ```bash
-> chmod +x start-mac-linux.sh && ./start-mac-linux.sh
-> ```
-
----
-
-### 方式二：让 AI 助手全自动帮你安装并检验（Cursor / Claude Code / Antigravity 等）
-
-如果你正在使用能操作本地终端的 AI 助手，直接把下面这段话完整复制发给它即可自动完成下载、安装、检验和创建桌面图标：
+**完全不用自己折腾命令行或配置环境**——国内用户可直接使用 **DeepSeek Harness**（海外或开发者亦可使用 Antigravity / Cursor / Claude Code 等任意能操作本地终端的 AI 智能体），**把下面这段话完整复制发给它**，它会自动完成下载、安装、检验、独立后台启动和创建桌面图标：
 
 ```text
 请帮我在本地自动安装、启动并检验 Tailog 航拍识别软件，仓库地址是：
-https://github.com/tinymattlena-cpu/aerolog.git
+https://github.com/tinymattlena-cpu/Tailog.git
 
 请按顺序自动完成以下操作并在最后告诉我结果：
 1. 检查本机是否已安装 Node.js（建议 20 LTS）和 Git；如果缺少，请帮我用 winget / brew 自动安装或给出下载链接。
@@ -50,12 +29,33 @@ https://github.com/tinymattlena-cpu/aerolog.git
 
 ---
 
-### 方式三：Windows PowerShell 一行命令自动安装
+### 方式二：Windows 传统手动双击安装
+
+1. **先安装免费基础软件 Node.js**（只需要装这一次）
+   - 打开 [https://nodejs.org](https://nodejs.org)，点击页面上最大的绿色按钮（LTS 长期支持版）下载；
+   - 双击安装包，**一路点「下一步 / Next」** 装完即可（不用改任何选项）。
+2. **下载本软件**
+   - 回到当前 GitHub 页面，点击右上方绿色的 **`<> Code`** 按钮 → 点击 **`Download ZIP`**；
+   - 把下载好的压缩包解压到一个好找的文件夹（例如 `D:\Tailog`）。
+3. **双击启动**
+   - 打开解压出来的文件夹，双击 **`start-windows.bat`**；
+   - 首次运行会自动安装依赖并下载 63 万+ 全球民航机队库（约 1~2 分钟），完成后会**自动弹出浏览器**打开 `http://localhost:3000`。
+   - **创建桌面图标**：双击文件夹里的 **`create-desktop-shortcut.vbs`**，桌面会生成 **「Tailog 航拍归档」** 图标，以后直接双击即可后台静默启动并打开网页。
+   - **后台静默常驻 / 停止服务**：`start-tailog.ps1` 支持 `-NoBrowser` 参数，可配合 Windows 任务计划程序实现开机静默后台运行（完全独立，不依赖任何外部编辑器或 AI 宿主窗口）；需要停止后台服务时，双击 **`stop-windows.bat`** 即可。
+
+> **macOS / Linux 用户**：解压后打开「终端」，进入目录执行：
+> ```bash
+> chmod +x start-mac-linux.sh && ./start-mac-linux.sh
+> ```
+
+---
+
+### 方式三：Windows PowerShell 一行命令安装
 
 按 `Win + X` 打开 **终端 / PowerShell**，复制粘贴下面整段回车：
 
 ```powershell
-git clone https://github.com/tinymattlena-cpu/aerolog.git "$HOME\Tailog"; cd "$HOME\Tailog"; .\start-windows.bat
+git clone https://github.com/tinymattlena-cpu/Tailog.git "$HOME\Tailog"; cd "$HOME\Tailog"; .\start-windows.bat
 ```
 
 ---
@@ -96,7 +96,9 @@ git clone https://github.com/tinymattlena-cpu/aerolog.git "$HOME\Tailog"; cd "$H
 - **精简多维机队统计**
   - 按唯一注册号严格去重，提供 4 项核心 KPI、制造商机队份额堆叠条、机体构型分类（宽体 / 窄体 / 货机 / 支线 / 公务机）、可展开的航空公司 / 主流机族 / 具体细分机型排行、月度新机首拍趋势柱状图与高频拍摄 Top 5。
 - **端到端加密手机端图库同步（可选）**
-  - 支持将归档图库分片加密打包并一键发布至个人 Firebase Hosting 站点；在手机浏览器输入访问口令即可随时看图、搜索与微调标注，电脑端可一键「拉取手机端修改」实现双向同步。
+  - 支持将归档图库分片加密打包并一键发布至个人 Firebase Hosting 站点（支持自定义更改或一键随机生成防撞车 Firebase Project ID）；在手机浏览器输入访问口令即可随时看图、中英文/代码搜航司、修改注册号自动即时查号并双向同步至电脑端。
+- **已归档照片一键自动审核（零 API 费用）**
+  - 图库页内置基于 63 万+ 本地全球机队库的毫秒级批量审核机制，自动补全缺失机型/航司并标出查无此号或机族冲突的疑似误读记录，支持一键跳转集中复核。
 
 ---
 

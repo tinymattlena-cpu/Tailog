@@ -392,6 +392,8 @@ export function GalleryView({
 
   const [mobileModalOpen, setMobileModalOpen] = useState(false);
   const [mobileProjectId, setMobileProjectId] = useState('');
+  const [savedMobileProjectId, setSavedMobileProjectId] = useState('');
+  const [mobileSavingProjectId, setMobileSavingProjectId] = useState(false);
   const [mobilePasscode, setMobilePasscode] = useState('');
   const [mobileShowPasscode, setMobileShowPasscode] = useState(false);
   const [mobileHasPasscode, setMobileHasPasscode] = useState(false);
@@ -592,7 +594,10 @@ export function GalleryView({
         photoCount?: number;
         uploadedIds?: string[];
       };
-      if (data.projectId) setMobileProjectId(data.projectId);
+      if (data.projectId) {
+        setMobileProjectId(data.projectId);
+        setSavedMobileProjectId(data.projectId);
+      }
       setMobileHasPasscode(Boolean(data.hasPasscode));
       if (Array.isArray(data.uploadedIds)) {
         setMobileUploadedIds(new Set(data.uploadedIds));
@@ -605,6 +610,75 @@ export function GalleryView({
       }
     } catch {
       // Ignore initial status error
+    }
+  };
+
+  const generateUniqueProjectId = () => {
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    let suffix = '';
+    const rand = new Uint8Array(8);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(rand);
+      for (let i = 0; i < rand.length; i++) suffix += chars[rand[i] % chars.length];
+    } else {
+      suffix = Math.random().toString(36).slice(2, 10).padEnd(8, '0');
+    }
+    const nextId = `tailog-${suffix}`;
+    setMobileProjectId(nextId);
+    setMobileStatusMsg({
+      tone: 'info',
+      text: `已生成防撞车随机 Project ID：${nextId}。请先在 Firebase 控制台用此 ID 创建项目，再点击「保存 ID」。`,
+    });
+  };
+
+  const handleSaveMobileProjectId = async (deployNow = false) => {
+    const nextId = mobileProjectId.trim().toLowerCase();
+    if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(nextId)) {
+      setMobileStatusMsg({
+        tone: 'error',
+        text: 'Project ID 格式无效：需 6–30 位，仅含小写字母、数字和连字符 (-)，以字母开头且不以连字符结尾。',
+      });
+      return;
+    }
+    setMobileSavingProjectId(true);
+    setMobileStatusMsg({
+      tone: 'info',
+      text: deployNow
+        ? `正在保存 ${nextId} 并部署手机图库至新项目...`
+        : `正在保存新的 Firebase Project ID (${nextId})...`,
+    });
+    try {
+      const res = await fetch('/api/mobile-gallery/change-project-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: nextId, deployNow }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        projectId?: string;
+        liveUrl?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        if (data.projectId) setSavedMobileProjectId(data.projectId);
+        throw new Error(data.error || '更改 Project ID 失败');
+      }
+      const confirmedId = data.projectId || nextId;
+      setMobileProjectId(confirmedId);
+      setSavedMobileProjectId(confirmedId);
+      if (data.liveUrl) setMobileLiveUrl(data.liveUrl);
+      setMobileStatusMsg({
+        tone: 'success',
+        text: data.message || `Firebase Project ID 已更新为 ${confirmedId}！`,
+      });
+    } catch (err) {
+      setMobileStatusMsg({
+        tone: 'error',
+        text: err instanceof Error ? err.message : '更改 Project ID 失败',
+      });
+    } finally {
+      setMobileSavingProjectId(false);
     }
   };
 
@@ -1906,16 +1980,44 @@ export function GalleryView({
             )}
 
             <div className="space-y-3 text-xs">
-              <label className="block space-y-1">
-                <span className="font-medium text-[#27272A]">Firebase Project ID</span>
-                <input
-                  type="text"
-                  value={mobileProjectId}
-                  onChange={(e) => setMobileProjectId(e.target.value)}
-                  placeholder="例如 tailog-gallery-202612"
-                  className="w-full px-3 py-2 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
-                />
-              </label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[#27272A]">Firebase Project ID（全球唯一）</span>
+                  <button
+                    type="button"
+                    disabled={mobilePublishing || mobileSavingProjectId}
+                    onClick={generateUniqueProjectId}
+                    className="text-[11px] font-medium text-[#2563EB] hover:underline cursor-pointer disabled:opacity-50"
+                  >
+                    随机生成防撞车 ID
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={mobileProjectId}
+                    onChange={(e) => setMobileProjectId(e.target.value.toLowerCase())}
+                    placeholder="例如 tailog-7k3m9x2p（6-30位小写字母/数字/-）"
+                    className="flex-1 min-w-0 px-3 py-2 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
+                  />
+                  <button
+                    type="button"
+                    disabled={
+                      mobilePublishing ||
+                      mobileSavingProjectId ||
+                      !mobileProjectId.trim() ||
+                      mobileProjectId.trim().toLowerCase() === savedMobileProjectId
+                    }
+                    onClick={() => void handleSaveMobileProjectId(false)}
+                    className="px-3 py-2 text-xs font-medium text-[#09090B] bg-[#F4F4F5] hover:bg-[#E4E4E7] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    {mobileSavingProjectId ? '保存中...' : '保存 ID'}
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#71717A]">
+                  更改后持久化写入 .env；若目标项目已建好，可直接点下方按钮部署至新域名。
+                </p>
+              </div>
 
               <label className="block space-y-1">
                 <div className="flex items-center justify-between">
@@ -1953,9 +2055,23 @@ export function GalleryView({
             )}
 
             <div className="flex flex-col gap-2 pt-1">
+              {mobileProjectId.trim().toLowerCase() &&
+                mobileProjectId.trim().toLowerCase() !== savedMobileProjectId && (
+                  <button
+                    type="button"
+                    disabled={mobilePublishing || mobileSavingProjectId}
+                    onClick={() => void handleSaveMobileProjectId(true)}
+                    className="w-full py-2 px-4 text-xs font-semibold text-[#1D4ED8] bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-45 rounded-lg transition-colors cursor-pointer"
+                  >
+                    {mobileSavingProjectId
+                      ? '正在保存并部署至新项目...'
+                      : `保存并部署至新 Project ID (${mobileProjectId.trim().toLowerCase()})`}
+                  </button>
+                )}
+
               <button
                 type="button"
-                disabled={mobilePublishing || pendingMobileUploadPhotos.length === 0}
+                disabled={mobilePublishing || mobileSavingProjectId || pendingMobileUploadPhotos.length === 0}
                 onClick={() => void handlePublishMobileGallery(false)}
                 className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-[#09090B] hover:bg-[#27272A] disabled:opacity-45 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
               >
