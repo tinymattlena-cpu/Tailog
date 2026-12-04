@@ -3082,11 +3082,74 @@ async function startServer() {
     }
   });
 
-  // Update Firebase Hosting Project ID (persists to .env and optionally deploys immediately)
+  const listUserFirebaseProjects = async (): Promise<Array<{ projectId: string; displayName: string }>> => {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const execFileAsync = promisify(execFile);
+    const { stdout } = await execFileAsync(
+      'npx',
+      ['-y', 'firebase-tools@latest', 'projects:list', '--json', '--non-interactive'],
+      {
+        cwd: __dirname,
+        shell: true,
+        maxBuffer: 8 * 1024 * 1024,
+        timeout: 45_000,
+        env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+      }
+    );
+    const parsed = JSON.parse(stripAnsiCodes(stdout || '{}')) as {
+      result?: Array<{ projectId?: string; displayName?: string }>;
+    };
+    const list = Array.isArray(parsed.result) ? parsed.result : [];
+    return list
+      .filter((p) => typeof p.projectId === 'string' && p.projectId.trim())
+      .map((p) => ({
+        projectId: p.projectId!.trim(),
+        displayName: (p.displayName || p.projectId || '').trim(),
+      }));
+  };
+
+  const createFirebaseProject = async (projectId: string): Promise<void> => {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    const execFileAsync = promisify(execFile);
+    await execFileAsync(
+      'npx',
+      [
+        '-y',
+        'firebase-tools@latest',
+        'projects:create',
+        projectId,
+        '--display-name',
+        'Tailog Gallery',
+        '--non-interactive',
+      ],
+      {
+        cwd: __dirname,
+        shell: true,
+        maxBuffer: 8 * 1024 * 1024,
+        timeout: 90_000,
+        env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+      }
+    );
+  };
+
+  app.get('/api/mobile-gallery/firebase-projects', async (_req: Request, res: Response) => {
+    try {
+      const projects = await listUserFirebaseProjects();
+      res.json({ ok: true, projects });
+    } catch (err) {
+      const msg = extractFirebaseDeployError(err instanceof Error ? err.message : String(err));
+      res.status(500).json({ ok: false, projects: [], error: msg || '无法获取 Firebase 项目列表' });
+    }
+  });
+
+  // Update Firebase Hosting Project ID: auto-creates project if needed, deploys first, and ONLY persists to .env after success
   app.post('/api/mobile-gallery/change-project-id', async (req: Request, res: Response) => {
     try {
       const body = (req.body || {}) as {
         projectId?: string;
+        createIfMissing?: boolean;
         deployNow?: boolean;
       };
       const nextProjectId = (typeof body.projectId === 'string' ? body.projectId : '')
@@ -3105,20 +3168,90 @@ async function startServer() {
         return;
       }
 
-      process.env.FIREBASE_HOSTING_PROJECT_ID = nextProjectId;
-      await persistEnvKeyValues({ FIREBASE_HOSTING_PROJECT_ID: nextProjectId });
+      const prevProjectId = await getDefaultFirebaseProjectId();
+      let existingProjects: Array<{ projectId: string; displayName: string }> = [];
+      let cliLoggedIn = true;
+      try {
+        existingProjects = await listUserFirebaseProjects();
+      } catch (listErr) {
+        const listMsg = listErr instanceof Error ? listErr.message : String(listErr);
+        if (/not logged in|authentication error|Failed to authenticate|login/i.test(listMsg)) {
+          cliLoggedIn = false;
+        }
+      }
+
+      if (!cliLoggedIn) {
+        res.status(401).json({
+          ok: false,
+          projectId: prevProjectId,
+          error:
+            '本机尚未登录 Firebase CLI，无法校验或创建云端项目。请先运行 `npx -y firebase-tools@latest login` 完成授权。',
+        });
+        return;
+      }
+
+      const alreadyOwned = existingProjects.some((p) => p.projectId === nextProjectId);
+      let createdNew = false;
+
+      if (!alreadyOwned) {
+        if (!body.createIfMissing && !body.deployNow) {
+          res.status(400).json({
+            ok: false,
+            projectId: prevProjectId,
+            needsCreate: true,
+            error: `您的 Firebase 账号下尚未创建项目 ${nextProjectId}，因此不能直接切换保存（否则新网址打不开）。请点击「自动创建新项目并部署上线」一键创建并部署。`,
+          });
+          return;
+        }
+
+        try {
+          await createFirebaseProject(nextProjectId);
+          createdNew = true;
+          // Give Firebase Hosting default site a brief moment to provision after project creation
+          await new Promise((r) => setTimeout(r, 4000));
+        } catch (createErr) {
+          const errOut =
+            createErr instanceof Error
+              ? `${createErr.message}\n${((createErr as Error & { stdout?: string; stderr?: string }).stdout || '')}\n${((createErr as Error & { stdout?: string; stderr?: string }).stderr || '')}`
+              : String(createErr);
+          const cleanErr = extractFirebaseDeployError(errOut);
+          const isCollision = /already exists|ALREADY_EXISTS|already in use|not available|requested entity already exists/i.test(
+            cleanErr || errOut
+          );
+          const isQuotaOrTos = /quota|limit|terms of service|billing|maximum number of projects/i.test(
+            cleanErr || errOut
+          );
+          res.status(isCollision ? 409 : 500).json({
+            ok: false,
+            projectId: prevProjectId,
+            error: isCollision
+              ? `Project ID「${nextProjectId}」已被全球其他用户占用（撞车），原配置未改动。请再点一次「随机生成防撞车 ID」重试。`
+              : isQuotaOrTos
+                ? `无法自动创建新 Firebase 项目（可能已达账号项目数量上限或需先在控制台同意服务条款），原配置未改动。详情：${cleanErr}`
+                : `自动创建 Firebase 项目失败（原配置未改动）：${cleanErr || '请检查网络或 Firebase 控制台权限'}`,
+          });
+          return;
+        }
+      }
 
       const liveUrl = `https://${nextProjectId}.web.app`;
 
       if (body.deployNow) {
         try {
           const deployedUrl = await deployMobileHosting(nextProjectId);
+          // ONLY persist to .env AFTER deployment actually succeeds!
+          process.env.FIREBASE_HOSTING_PROJECT_ID = nextProjectId;
+          await persistEnvKeyValues({ FIREBASE_HOSTING_PROJECT_ID: nextProjectId });
+
           res.json({
             ok: true,
             projectId: nextProjectId,
             liveUrl: deployedUrl || liveUrl,
             deployed: true,
-            message: `Firebase Project ID 已更改为 ${nextProjectId} 并成功部署上线！`,
+            createdNew,
+            message: createdNew
+              ? `已自动创建新 Firebase 项目 ${nextProjectId} 并成功部署上线！新网址：${deployedUrl || liveUrl}`
+              : `已切换至 ${nextProjectId} 并成功部署上线！`,
           });
           return;
         } catch (deployErr) {
@@ -3127,33 +3260,27 @@ async function startServer() {
               ? `${deployErr.message}\n${((deployErr as Error & { stdout?: string; stderr?: string }).stdout || '')}\n${((deployErr as Error & { stdout?: string; stderr?: string }).stderr || '')}`
               : String(deployErr);
           const cleanErr = extractFirebaseDeployError(errOut);
-          const needsLogin = /not logged in|authentication error|Failed to authenticate|login/i.test(
-            cleanErr || errOut
-          );
-          const notFoundOrTaken = /not found|permission denied|does not exist|Failed to get Firebase project/i.test(
-            cleanErr || errOut
-          );
-          res.status(needsLogin ? 401 : 500).json({
+          res.status(500).json({
             ok: false,
-            projectId: nextProjectId,
-            liveUrl,
+            projectId: prevProjectId,
             deployed: false,
-            error: needsLogin
-              ? '新 Project ID 已保存，但本机尚未登录 Firebase CLI，请先执行 `npx -y firebase-tools@latest login`。'
-              : notFoundOrTaken
-                ? `新 Project ID (${nextProjectId}) 已保存，但 Firebase 账号下尚未创建该项目或无权访问（可能与全球已有 ID 撞车），请先在 Firebase 控制台创建该项目或点击「随机生成防撞车 ID」。`
-                : `新 Project ID 已保存，但部署失败：${cleanErr || '请检查网络或项目权限后重试'}`,
+            error: `部署至 ${nextProjectId} 失败（已保留原可用配置 ${prevProjectId || '不变'}）：${cleanErr || '请检查网络后重试'}`,
           });
           return;
         }
       }
+
+      // Project confirmed owned by user -> safe to switch .env
+      process.env.FIREBASE_HOSTING_PROJECT_ID = nextProjectId;
+      await persistEnvKeyValues({ FIREBASE_HOSTING_PROJECT_ID: nextProjectId });
 
       res.json({
         ok: true,
         projectId: nextProjectId,
         liveUrl,
         deployed: false,
-        message: `已将 Firebase Project ID 更新并保存为 ${nextProjectId}（固定网址将指向 ${liveUrl}）。`,
+        createdNew,
+        message: `已切换并保存为已有 Firebase 项目 ${nextProjectId}（${liveUrl}）。`,
       });
     } catch (err) {
       res.status(500).json({

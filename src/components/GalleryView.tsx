@@ -393,6 +393,9 @@ export function GalleryView({
   const [mobileModalOpen, setMobileModalOpen] = useState(false);
   const [mobileProjectId, setMobileProjectId] = useState('');
   const [savedMobileProjectId, setSavedMobileProjectId] = useState('');
+  const [mobileAvailableProjects, setMobileAvailableProjects] = useState<
+    Array<{ projectId: string; displayName: string }>
+  >([]);
   const [mobileSavingProjectId, setMobileSavingProjectId] = useState(false);
   const [mobilePasscode, setMobilePasscode] = useState('');
   const [mobileShowPasscode, setMobileShowPasscode] = useState(false);
@@ -611,6 +614,15 @@ export function GalleryView({
     } catch {
       // Ignore initial status error
     }
+    // Non-blocking fetch of user's existing Firebase projects so they can switch cleanly
+    void fetch('/api/mobile-gallery/firebase-projects')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { projects?: Array<{ projectId: string; displayName: string }> } | null) => {
+        if (d && Array.isArray(d.projects)) {
+          setMobileAvailableProjects(d.projects);
+        }
+      })
+      .catch(() => {});
   };
 
   const generateUniqueProjectId = () => {
@@ -627,11 +639,11 @@ export function GalleryView({
     setMobileProjectId(nextId);
     setMobileStatusMsg({
       tone: 'info',
-      text: `已生成防撞车随机 Project ID：${nextId}。请先在 Firebase 控制台用此 ID 创建项目，再点击「保存 ID」。`,
+      text: `已生成防撞车随机 ID：${nextId}。请点击下方「自动创建新项目并部署上线」，系统将在您的 Firebase 账号下自动建库并部署（未成功前不会改动原网址）。`,
     });
   };
 
-  const handleSaveMobileProjectId = async (deployNow = false) => {
+  const handleSaveMobileProjectId = async (deployNow = false, createIfMissing = false) => {
     const nextId = mobileProjectId.trim().toLowerCase();
     if (!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(nextId)) {
       setMobileStatusMsg({
@@ -643,34 +655,43 @@ export function GalleryView({
     setMobileSavingProjectId(true);
     setMobileStatusMsg({
       tone: 'info',
-      text: deployNow
-        ? `正在保存 ${nextId} 并部署手机图库至新项目...`
-        : `正在保存新的 Firebase Project ID (${nextId})...`,
+      text: createIfMissing && deployNow
+        ? `正在 Firebase 云端自动创建项目 ${nextId} 并部署手机图库（约需 30–90 秒，请耐心等待）...`
+        : deployNow
+          ? `正在切换至 ${nextId} 并部署手机图库...`
+          : `正在校验并切换至已有 Firebase 项目 ${nextId}...`,
     });
     try {
       const res = await fetch('/api/mobile-gallery/change-project-id', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: nextId, deployNow }),
+        body: JSON.stringify({ projectId: nextId, deployNow, createIfMissing }),
       });
       const data = (await res.json()) as {
         ok?: boolean;
         projectId?: string;
         liveUrl?: string;
+        createdNew?: boolean;
         message?: string;
         error?: string;
       };
       if (!res.ok || !data.ok) {
-        if (data.projectId) setSavedMobileProjectId(data.projectId);
         throw new Error(data.error || '更改 Project ID 失败');
       }
       const confirmedId = data.projectId || nextId;
       setMobileProjectId(confirmedId);
       setSavedMobileProjectId(confirmedId);
       if (data.liveUrl) setMobileLiveUrl(data.liveUrl);
+      if (data.createdNew) {
+        setMobileAvailableProjects((prev) =>
+          prev.some((p) => p.projectId === confirmedId)
+            ? prev
+            : [...prev, { projectId: confirmedId, displayName: 'Tailog Gallery' }]
+        );
+      }
       setMobileStatusMsg({
         tone: 'success',
-        text: data.message || `Firebase Project ID 已更新为 ${confirmedId}！`,
+        text: data.message || `Firebase Project ID 已成功切换为 ${confirmedId}！`,
       });
     } catch (err) {
       setMobileStatusMsg({
@@ -2000,23 +2021,40 @@ export function GalleryView({
                     placeholder="例如 tailog-7k3m9x2p（6-30位小写字母/数字/-）"
                     className="flex-1 min-w-0 px-3 py-2 font-mono bg-white border border-[#E4E4E7] rounded-lg focus:outline-none focus:border-[#2563EB]"
                   />
-                  <button
-                    type="button"
-                    disabled={
-                      mobilePublishing ||
-                      mobileSavingProjectId ||
-                      !mobileProjectId.trim() ||
-                      mobileProjectId.trim().toLowerCase() === savedMobileProjectId
-                    }
-                    onClick={() => void handleSaveMobileProjectId(false)}
-                    className="px-3 py-2 text-xs font-medium text-[#09090B] bg-[#F4F4F5] hover:bg-[#E4E4E7] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    {mobileSavingProjectId ? '保存中...' : '保存 ID'}
-                  </button>
+                  {mobileAvailableProjects.some(
+                    (p) => p.projectId === mobileProjectId.trim().toLowerCase()
+                  ) &&
+                    mobileProjectId.trim().toLowerCase() !== savedMobileProjectId && (
+                      <button
+                        type="button"
+                        disabled={mobilePublishing || mobileSavingProjectId}
+                        onClick={() => void handleSaveMobileProjectId(false, false)}
+                        className="px-3 py-2 text-xs font-medium text-[#09090B] bg-[#F4F4F5] hover:bg-[#E4E4E7] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        切换
+                      </button>
+                    )}
                 </div>
-                <p className="text-[11px] text-[#71717A]">
-                  更改后持久化写入 .env；若目标项目已建好，可直接点下方按钮部署至新域名。
-                </p>
+                {mobileAvailableProjects.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="text-[11px] text-[#71717A]">账号已有项目：</span>
+                    {mobileAvailableProjects.map((p) => (
+                      <button
+                        key={p.projectId}
+                        type="button"
+                        disabled={mobilePublishing || mobileSavingProjectId}
+                        onClick={() => setMobileProjectId(p.projectId)}
+                        className={`px-2 py-0.5 rounded font-mono text-[11px] border transition-colors cursor-pointer ${
+                          mobileProjectId.trim().toLowerCase() === p.projectId
+                            ? 'bg-blue-50 text-[#1D4ED8] border-blue-200 font-medium'
+                            : 'bg-[#FAFAFA] text-[#52525B] border-[#E4E4E7] hover:bg-[#F4F4F5]'
+                        }`}
+                      >
+                        {p.projectId}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <label className="block space-y-1">
@@ -2055,19 +2093,25 @@ export function GalleryView({
             )}
 
             <div className="flex flex-col gap-2 pt-1">
-              {mobileProjectId.trim().toLowerCase() &&
-                mobileProjectId.trim().toLowerCase() !== savedMobileProjectId && (
+              {(() => {
+                const candidate = mobileProjectId.trim().toLowerCase();
+                if (!candidate || candidate === savedMobileProjectId) return null;
+                const isExisting = mobileAvailableProjects.some((p) => p.projectId === candidate);
+                return (
                   <button
                     type="button"
                     disabled={mobilePublishing || mobileSavingProjectId}
-                    onClick={() => void handleSaveMobileProjectId(true)}
-                    className="w-full py-2 px-4 text-xs font-semibold text-[#1D4ED8] bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-45 rounded-lg transition-colors cursor-pointer"
+                    onClick={() => void handleSaveMobileProjectId(true, !isExisting)}
+                    className="w-full py-2.5 px-4 text-xs font-semibold text-[#1D4ED8] bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-45 rounded-lg transition-colors cursor-pointer"
                   >
                     {mobileSavingProjectId
-                      ? '正在保存并部署至新项目...'
-                      : `保存并部署至新 Project ID (${mobileProjectId.trim().toLowerCase()})`}
+                      ? '正在云端创建并部署，请稍候...'
+                      : isExisting
+                        ? `切换并部署至已有项目 (${candidate})`
+                        : `自动创建新项目并部署上线 (${candidate})`}
                   </button>
-                )}
+                );
+              })()}
 
               <button
                 type="button"
