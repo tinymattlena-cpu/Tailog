@@ -4,14 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#09090B" />
-    <title>Tailog · 手机只读航拍图库</title>
+    <meta name="theme-color" content="#ffffff" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Crect width='64' height='64' rx='16' fill='%23F8FAFC'/%3E%3Crect x='1.5' y='1.5' width='61' height='61' rx='14.5' stroke='%23E2E8F0' stroke-width='3'/%3E%3Cpath d='M50.2 13.8a2.5 2.5 0 0 0-2.64-.58L13.1 27.4a2.4 2.4 0 0 0 .16 4.5l14.78 4.68 4.68 14.78a2.4 2.4 0 0 0 4.5.16l14.18-34.46a2.5 2.5 0 0 0-1.2-3.26Z' fill='%231664D8'/%3E%3C/svg%3E"
+    />
+    <title>Tailog · 手机航拍图库</title>
     <style>
       :root {
         --bg: #fafafa;
         --card: #ffffff;
         --border: #e4e4e7;
         --text: #09090b;
+        --brand-ink: #16202f;
+        --brand-blue: #1664d8;
         --muted: #71717a;
         --accent: #2563eb;
       }
@@ -24,6 +31,19 @@
         line-height: 1.45;
       }
       .hidden { display: none !important; }
+      /* Brand wordmark */
+      .brand-wordmark {
+        display: inline-flex;
+        align-items: flex-start;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--brand-ink);
+      }
+      .brand-arrow {
+        color: var(--brand-blue);
+        margin-left: 2px;
+        flex-shrink: 0;
+      }
       /* Lock screen */
       .lock-wrap {
         min-height: 100vh;
@@ -31,36 +51,36 @@
         align-items: center;
         justify-content: center;
         padding: 20px;
+        background: radial-gradient(circle at top right, #eff6ff 0%, #fafafa 48%);
       }
       .lock-card {
         width: 100%;
         max-width: 380px;
         background: var(--card);
         border: 1px solid var(--border);
-        border-radius: 16px;
+        border-radius: 18px;
         padding: 28px 24px;
-        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
       }
       .brand-row {
         display: flex;
         align-items: center;
-        gap: 10px;
-        margin-bottom: 18px;
+        gap: 12px;
+        margin-bottom: 20px;
       }
-      .brand-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: 10px;
-        background: #09090b;
-        color: #fff;
+      .brand-tile {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-weight: 700;
-        font-size: 16px;
+        flex-shrink: 0;
       }
-      .lock-title { font-size: 18px; font-weight: 700; margin: 0; }
-      .lock-sub { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+      .lock-title { font-size: 18px; font-weight: 700; margin: 0; color: var(--brand-ink); }
+      .lock-sub { font-size: 12px; color: var(--muted); margin: 3px 0 0; }
       .input {
         width: 100%;
         padding: 11px 13px;
@@ -69,35 +89,35 @@
         font-size: 14px;
         outline: none;
         background: #fff;
+        color: var(--text);
       }
-      .input:focus { border-color: var(--accent); }
+      .input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1); }
       .btn {
         width: 100%;
         margin-top: 12px;
         padding: 11px 16px;
         border: none;
         border-radius: 10px;
-        background: #09090b;
+        background: var(--brand-blue);
         color: #fff;
         font-size: 14px;
         font-weight: 600;
         cursor: pointer;
+        transition: opacity 0.15s;
       }
-      .btn:disabled { opacity: 0.6; }
-      .err-msg {
-        margin-top: 10px;
-        font-size: 12px;
-        color: #dc2626;
-      }
+      .btn:disabled { opacity: 0.65; cursor: not-allowed; }
+      .err-msg { margin-top: 10px; font-size: 12px; color: #dc2626; }
+      .hint-msg { margin-top: 10px; font-size: 11px; color: var(--muted); text-align: center; }
+
       /* Header */
       .header {
         position: sticky;
         top: 0;
         z-index: 20;
-        background: rgba(255, 255, 255, 0.92);
-        backdrop-filter: blur(10px);
+        background: rgba(255, 255, 255, 0.94);
+        backdrop-filter: blur(12px);
         border-bottom: 1px solid var(--border);
-        padding: 12px 14px 10px;
+        padding: 10px 14px;
       }
       .header-top {
         display: flex;
@@ -106,19 +126,18 @@
         gap: 8px;
       }
       .header-title {
-        font-size: 16px;
-        font-weight: 700;
+        font-size: 18px;
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 8px;
       }
       .badge {
         font-size: 11px;
-        padding: 2px 7px;
+        padding: 2px 8px;
         border-radius: 99px;
-        background: #f4f4f5;
-        color: #52525b;
-        font-weight: 500;
+        background: #eff6ff;
+        color: #1d4ed8;
+        font-weight: 600;
       }
       .lock-btn {
         border: 1px solid var(--border);
@@ -127,36 +146,49 @@
         border-radius: 8px;
         padding: 5px 10px;
         font-size: 12px;
+        font-weight: 500;
         cursor: pointer;
+        white-space: nowrap;
       }
       .tabs {
         display: flex;
         gap: 6px;
         margin-top: 10px;
+        background: #f4f4f5;
+        padding: 3px;
+        border-radius: 10px;
       }
       .tab {
         flex: 1;
         padding: 7px 0;
         border-radius: 8px;
-        border: 1px solid var(--border);
-        background: #fff;
+        border: none;
+        background: transparent;
         color: #52525b;
         font-size: 13px;
         font-weight: 600;
         cursor: pointer;
+        transition: all 0.15s;
       }
       .tab.active {
-        background: #09090b;
-        color: #fff;
-        border-color: #09090b;
+        background: #fff;
+        color: var(--brand-ink);
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      }
+      .filter-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        margin-top: 9px;
       }
       .search-bar {
         display: flex;
-        gap: 8px;
-        margin-top: 10px;
+        gap: 6px;
+        align-items: center;
       }
       .search-input {
         flex: 1;
+        min-width: 0;
         padding: 8px 11px;
         border: 1px solid var(--border);
         border-radius: 9px;
@@ -164,24 +196,55 @@
         background: #fff;
         outline: none;
       }
+      .search-input:focus { border-color: var(--accent); }
+      .select-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
       .select {
-        max-width: 130px;
-        padding: 8px 8px;
+        width: 100%;
+        padding: 7px 8px;
         border: 1px solid var(--border);
         border-radius: 9px;
         font-size: 12px;
         background: #fff;
         color: var(--text);
+        outline: none;
       }
+      .select:focus { border-color: var(--accent); }
+
+      /* Timeline date bar */
+      .date-picker-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 9px;
+      }
+      .date-picker-bar select { flex: 1.3; min-width: 0; }
+      .date-picker-bar input[type="date"] {
+        flex: 1;
+        min-width: 0;
+        padding: 6px 8px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        font-size: 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        background: #fff;
+        color: var(--text);
+      }
+
       /* Content */
       .container {
-        max-width: 960px;
+        max-width: 980px;
         margin: 0 auto;
-        padding: 12px 12px 48px;
+        padding: 12px 12px 56px;
       }
       .meta-bar {
         display: flex;
         justify-content: space-between;
+        align-items: center;
+        gap: 8px;
         font-size: 12px;
         color: var(--muted);
         margin-bottom: 10px;
@@ -206,23 +269,34 @@
         cursor: pointer;
         display: flex;
         flex-direction: column;
+        transition: border-color 0.15s;
       }
+      .photo-card:active { border-color: var(--accent); }
       .photo-thumb-wrap {
         width: 100%;
         aspect-ratio: 3 / 2;
-        background: #f4f4f5;
+        background: linear-gradient(90deg, #f4f4f5 25%, #e4e4e7 50%, #f4f4f5 75%);
+        background-size: 200% 100%;
+        animation: shimmer 1.4s infinite linear;
         overflow: hidden;
         position: relative;
+      }
+      .photo-thumb-wrap.loaded {
+        background: #f4f4f5;
+        animation: none;
+      }
+      @keyframes shimmer {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
       }
       .photo-thumb {
         width: 100%;
         height: 100%;
         object-fit: cover;
         display: block;
+        transition: opacity 0.2s ease;
       }
-      .photo-info {
-        padding: 8px 9px 10px;
-      }
+      .photo-info { padding: 8px 9px 10px; }
       .reg {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 13px;
@@ -240,6 +314,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
       }
+
       /* Timeline */
       .day-group { margin-bottom: 18px; }
       .day-title {
@@ -249,27 +324,34 @@
         display: flex;
         justify-content: space-between;
         color: #27272a;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       }
-      /* Stats */
+
+      /* Stats (matching desktop v1.3 streamlined analytics) */
       .kpi-grid {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px;
-        margin-bottom: 14px;
+        margin-bottom: 12px;
+      }
+      @media (min-width: 720px) {
+        .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
       .kpi-card {
         background: var(--card);
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 14px;
+        padding: 13px 14px;
       }
-      .kpi-label { font-size: 11px; color: var(--muted); }
+      .kpi-label { font-size: 11px; color: var(--muted); font-weight: 500; }
       .kpi-val {
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 24px;
         font-weight: 700;
         margin-top: 4px;
+        color: var(--text);
       }
+      .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .rank-card {
         background: var(--card);
         border: 1px solid var(--border);
@@ -277,16 +359,82 @@
         padding: 14px;
         margin-bottom: 12px;
       }
-      .rank-title { font-size: 14px; font-weight: 700; margin: 0 0 10px; }
-      .rank-row {
+      .rank-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin-bottom: 10px;
+      }
+      .rank-title { font-size: 14px; font-weight: 700; margin: 0; }
+      .rank-meta { font-size: 11px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .bar-item { margin-bottom: 9px; }
+      .bar-item:last-child { margin-bottom: 0; }
+      .bar-top {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+      }
+      .bar-label { color: #27272a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .bar-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); flex-shrink: 0; }
+      .bar-val strong { color: var(--text); }
+      .bar-track {
+        margin-top: 4px;
+        height: 6px;
+        background: #f4f4f5;
+        border-radius: 99px;
+        overflow: hidden;
+      }
+      .bar-fill { height: 100%; border-radius: 99px; background: #2563eb; }
+      .stack-bar {
+        display: flex;
+        height: 12px;
+        border-radius: 99px;
+        overflow: hidden;
+        background: #f4f4f5;
+        gap: 1px;
+        margin: 10px 0 12px;
+      }
+      .legend-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 12px;
+        font-size: 11px;
+      }
+      .legend-item { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+      .month-chart {
+        display: flex;
+        align-items: flex-end;
+        gap: 6px;
+        height: 120px;
+        padding-top: 16px;
+      }
+      .month-col {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 4px;
+      }
+      .month-bar-wrap { width: 100%; max-width: 24px; flex: 1; display: flex; align-items: flex-end; }
+      .month-bar { width: 100%; background: #2563eb; border-radius: 4px 4px 0 0; min-height: 4px; }
+      .month-lbl { font-size: 10px; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+      .top-spot-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 12px;
-        padding: 5px 0;
+        gap: 8px;
+        padding: 7px 0;
         border-bottom: 1px solid #f4f4f5;
+        font-size: 12px;
+        cursor: pointer;
       }
-      .rank-row:last-child { border-bottom: none; }
+      .top-spot-row:last-child { border-bottom: none; }
+
       /* Modal */
       .modal-bg {
         position: fixed;
@@ -323,6 +471,7 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 8px;
         margin-bottom: 10px;
       }
       .detail-grid {
@@ -350,16 +499,37 @@
         font-weight: 600;
         cursor: pointer;
       }
+      .empty-box {
+        background: #fff;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 32px 18px;
+        text-align: center;
+        font-size: 13px;
+        color: var(--muted);
+      }
     </style>
   </head>
   <body>
     <div id="lockScreen" class="lock-wrap">
       <div class="lock-card">
         <div class="brand-row">
-          <div class="brand-icon">T</div>
+          <div class="brand-tile">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.28L2.64 9.52a1.15 1.15 0 0 0 .08 2.16l7.52 2.38 2.38 7.52a1.15 1.15 0 0 0 2.16.08l7.22-17.52a1.2 1.2 0 0 0-.58-1.56Z" fill="#1664D8" />
+            </svg>
+          </div>
           <div>
-            <h1 class="lock-title">Tailog 手机只读图库</h1>
-            <p class="lock-sub">AES-256 加密保护 · 仅限授权浏览</p>
+            <h1 class="lock-title">
+              <span class="brand-wordmark">
+                <span>Tailog</span>
+                <svg class="brand-arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.28L2.64 9.52a1.15 1.15 0 0 0 .08 2.16l7.52 2.38 2.38 7.52a1.15 1.15 0 0 0 2.16.08l7.22-17.52a1.2 1.2 0 0 0-.58-1.56Z" fill="currentColor" />
+                </svg>
+              </span>
+              手机航拍图库
+            </h1>
+            <p class="lock-sub">AES-256 端到端加密 · 本地极速缓存</p>
           </div>
         </div>
         <form id="unlockForm">
@@ -373,6 +543,7 @@
           />
           <button id="unlockBtn" type="submit" class="btn">解锁进入图库</button>
           <div id="lockError" class="err-msg hidden"></div>
+          <div id="lockHint" class="hint-msg"></div>
         </form>
       </div>
     </div>
@@ -381,8 +552,13 @@
       <header class="header">
         <div class="header-top">
           <div class="header-title">
-            <span>Tailog</span>
-            <span class="badge">可编辑同步</span>
+            <span class="brand-wordmark">
+              <span>Tailog</span>
+              <svg class="brand-arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.28L2.64 9.52a1.15 1.15 0 0 0 .08 2.16l7.52 2.38 2.38 7.52a1.15 1.15 0 0 0 2.16.08l7.22-17.52a1.2 1.2 0 0 0-.58-1.56Z" fill="currentColor" />
+              </svg>
+            </span>
+            <span class="badge" id="syncBadge">云端同步</span>
           </div>
           <div style="display:flex;gap:6px">
             <button id="refreshSyncBtn" type="button" class="lock-btn" style="color:#15803d;border-color:#bbf7d0;background:#f0fdf4">刷新校准</button>
@@ -390,20 +566,39 @@
           </div>
         </div>
         <div class="tabs">
-          <button class="tab active" data-tab="gallery">图库</button>
-          <button class="tab" data-tab="timeline">时间轴</button>
+          <button class="tab active" data-tab="gallery">图库归档</button>
+          <button class="tab" data-tab="timeline">日期时间轴</button>
           <button class="tab" data-tab="stats">机队统计</button>
         </div>
-        <div id="filterRow" class="search-bar">
-          <input
-            id="searchInput"
-            type="search"
-            class="search-input"
-            placeholder="搜注册号（可省横杠）/ 航司 / 机型"
-          />
-          <select id="airlineFilter" class="select">
-            <option value="">全部航司</option>
+
+        <!-- Gallery Search & Filters -->
+        <div id="filterRow" class="filter-stack">
+          <div class="search-bar">
+            <input
+              id="searchInput"
+              type="search"
+              class="search-input"
+              placeholder="搜注册号 / 航司(东航/CA/ANA) / 机型(320/124)"
+            />
+            <button id="clearFilterBtn" type="button" class="lock-btn hidden">重置</button>
+          </div>
+          <div class="select-row">
+            <select id="airlineFilter" class="select" aria-label="按航司筛选">
+              <option value="">全部航司</option>
+            </select>
+            <select id="familyFilter" class="select" aria-label="按机族筛选">
+              <option value="">全部机族</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Timeline Date Picker Bar -->
+        <div id="timelineDateRow" class="date-picker-bar hidden">
+          <select id="timelineDateSelect" class="select" aria-label="选择拍摄日期">
+            <option value="">全部拍摄日</option>
           </select>
+          <input id="timelineDateInput" type="date" aria-label="按日历选日" />
+          <button id="clearTimelineDateBtn" type="button" class="lock-btn hidden">全部</button>
         </div>
       </header>
 
@@ -428,19 +623,19 @@
         <img id="modalImg" class="modal-img" alt="photo" />
         <div class="modal-body">
           <div class="modal-head">
-            <div>
-              <div id="modalReg" style="font-size: 18px; font-weight: 700; font-family: monospace"></div>
+            <div style="min-width:0">
+              <div id="modalReg" style="font-size: 18px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace"></div>
               <div id="modalSub" style="font-size: 12px; color: #71717a; margin-top: 2px"></div>
             </div>
-            <div style="display:flex;gap:6px">
+            <div style="display:flex;gap:6px;flex-shrink:0">
               <button id="toggleEditBtn" type="button" class="lock-btn" style="color:#2563eb;border-color:#bfdbfe;background:#eff6ff">修改信息</button>
               <button id="closeModalBtn" type="button" class="lock-btn">关闭</button>
             </div>
           </div>
 
           <form id="editForm" class="hidden" style="margin-bottom:12px;padding:12px;background:#fafafa;border:1px solid #e4e4e7;border-radius:10px">
-            <div style="font-size:11px;color:#2563eb;background:#eff6ff;border:1px solid #bfdbfe;border-radius:7px;padding:6px 8px;margin-bottom:8px">
-              提示：通常只需改对注册号即可，电脑端在线时会自动查 63 万+ 机队库补全航司、机型与机龄并回传手机。
+            <div style="font-size:11px;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;border-radius:7px;padding:7px 9px;margin-bottom:8px">
+              修改注册号后将自动即时查号更新机型与航司，并同步至云端；电脑端后台亦会自动用 63 万+ 机队库二次校准。
             </div>
             <div style="display:grid;grid-template-columns:1fr;gap:8px;font-size:12px">
               <label>
@@ -448,15 +643,15 @@
                 <input id="editReg" type="text" class="input" style="margin-top:4px;padding:8px 10px;font-family:monospace;text-transform:uppercase" placeholder="例如 B-919A（留空或填 未识别）" />
               </label>
               <label>
-                <span style="color:#52525b;font-weight:600">航空公司</span>
+                <span style="color:#52525b;font-weight:600">航空公司（修改注册号时留空可自动匹配）</span>
                 <input id="editAirline" type="text" class="input" style="margin-top:4px;padding:8px 10px" placeholder="例如 China Eastern Airlines" />
               </label>
               <label>
-                <span style="color:#52525b;font-weight:600">具体机型</span>
+                <span style="color:#52525b;font-weight:600">具体机型（修改注册号时留空可自动匹配）</span>
                 <input id="editModel" type="text" class="input" style="margin-top:4px;padding:8px 10px" placeholder="例如 Airbus A320neo" />
               </label>
               <label>
-                <span style="color:#52525b;font-weight:600">主流机族</span>
+                <span style="color:#52525b;font-weight:600">主流机族（留空自动归类）</span>
                 <input id="editFamily" type="text" class="input" style="margin-top:4px;padding:8px 10px" placeholder="例如 Airbus A320" />
               </label>
               <label style="display:flex;align-items:center;gap:6px;margin-top:2px;color:#dc2626">
@@ -465,7 +660,7 @@
               </label>
             </div>
             <div id="editStatus" class="hidden" style="margin-top:8px;font-size:12px"></div>
-            <button id="saveEditBtn" type="submit" class="btn" style="margin-top:10px;padding:9px 14px;font-size:13px">保存修改并同步云端</button>
+            <button id="saveEditBtn" type="submit" class="btn" style="margin-top:10px;padding:9px 14px;font-size:13px">保存修改并即时同步</button>
           </form>
 
           <div id="modalDetails" class="detail-grid"></div>
@@ -475,22 +670,139 @@
 
     <script>
       const PASS_STORAGE_KEY = 'tailog_mobile_passcode_v1';
+      const CACHE_DB_NAME = 'TailogMobileCacheDB_v2';
+      const OTHER_FAMILY_VALUE = '__other__';
+      const RARE_FAMILY_MIN_AIRCRAFT = 10;
+
+      // Chinese / IATA / ICAO aliases so mobile search finds airlines & families effortlessly
+      const AIRLINE_SEARCH_ALIASES = [
+        [/air china cargo/i, '国货航 中国国际货运航空 cao'],
+        [/^air china$/i, '国航 中国国际航空 ca cca'],
+        [/china eastern/i, '东航 东方航空 中国东方航空 mu ces'],
+        [/china southern/i, '南航 南方航空 中国南方航空 cz csn'],
+        [/hainan/i, '海航 海南航空 hu chh'],
+        [/xiamen/i, '厦航 厦门航空 mf cxa'],
+        [/sichuan/i, '川航 四川航空 3u csc'],
+        [/shenzhen/i, '深航 深圳航空 zh csz'],
+        [/shanghai airlines/i, '上航 上海航空 fm csh'],
+        [/juneyao/i, '吉祥 吉祥航空 ho dkh'],
+        [/spring airlines/i, '春秋 春秋航空 9c cqh'],
+        [/shandong/i, '山航 山东航空 sc cdg'],
+        [/tianjin/i, '天航 天津航空 gs gcr'],
+        [/capital airlines/i, '首都航空 jd cbj'],
+        [/loong/i, '长龙 长龙航空 gj cdc'],
+        [/lucky air/i, '祥鹏 祥鹏航空 8l lke'],
+        [/west air/i, '西部航空 pn chb'],
+        [/tibet/i, '西藏航空 tv tba'],
+        [/chengdu/i, '成都航空 eu uea'],
+        [/china express/i, '华夏航空 g5 hxa'],
+        [/cathay/i, '国泰 国泰航空 cx cpa'],
+        [/hong kong airlines/i, '香港航空 hx crk'],
+        [/hk express/i, '香港快运 uo hke'],
+        [/eva air/i, '长荣 长荣航空 br eva'],
+        [/china airlines/i, '华航 中华航空 ci cal'],
+        [/starlux/i, '星宇 星宇航空 jx sjx'],
+        [/all nippon|ana/i, '全日空 nh ana'],
+        [/japan airlines|jal/i, '日航 日本航空 jl jal'],
+        [/korean air/i, '大韩 大韩航空 ke kal'],
+        [/asiana/i, '韩亚 韩亚航空 oz aar'],
+        [/singapore airlines/i, '新航 新加坡航空 sq sia'],
+        [/lufthansa/i, '汉莎 汉莎航空 lh dlh'],
+        [/emirates/i, '阿联酋 阿联酋航空 ek uae'],
+        [/qatar/i, '卡塔尔 卡航 qr qtr'],
+        [/turkish/i, '土航 土耳其航空 tk thy'],
+        [/air france/i, '法航 法国航空 af afr'],
+        [/klm/i, '荷航 荷兰皇家航空 kl klm'],
+        [/british airways/i, '英航 英国航空 ba baw'],
+        [/united/i, '美联航 ua ual'],
+        [/delta/i, '达美 dl dal'],
+        [/american airlines/i, '美航 aa aal'],
+        [/fedex/i, '联邦快递 fx fdx'],
+        [/ups/i, '联合包裹 5x ups'],
+        [/sf airlines/i, '顺丰 顺丰航空 o3 css'],
+        [/yto cargo/i, '圆通 圆通货运 yg hyt'],
+        [/china postal/i, '邮政 邮政航空 cf cyz'],
+      ];
+
+      const FAMILY_SEARCH_ALIASES = [
+        [/airbus/i, '空客 空中客车'],
+        [/boeing/i, '波音'],
+        [/comac/i, '商飞 中国商飞 国产'],
+        [/embraer/i, '巴航 巴航工业'],
+        [/bombardier/i, '庞巴迪'],
+        [/atr/i, 'atr 涡桨'],
+        [/gulfstream/i, '湾流'],
+        [/antonov/i, '安东诺夫 安124 an124'],
+        [/ilyushin/i, '伊尔 il76 il96'],
+        [/md-?11|md-?80/i, '麦道'],
+        [/dc-?10/i, '道格拉斯'],
+        [/dash\s*8/i, '冲8 q400 dhc8'],
+      ];
+
       let allPhotos = [];
       let filteredPhotos = [];
-      let visibleLimit = 60;
+      let visibleLimit = 24;
       let activeTab = 'gallery';
-      let encryptedIndexCache = null;
+      let timelineSelectedDate = '';
       let activeCryptoKey = null;
       let activeRawDekBytes = null;
       let activeEditToken = '';
       let firebaseWebConfig = null;
       let currentDetailPhoto = null;
       let isShardedGallery = false;
+      let currentPublishedAt = '';
+      let rareFamilySet = new Set();
       let thumbCache = new Map();
       let loadingShards = new Set();
       let loadedShards = new Set();
 
+      // Prefetch promises started immediately on page load so unlocking feels instant
+      let prefetchedAuthPromise = null;
+      let prefetchedIndexPromise = null;
+      let prefetchedConfigPromise = null;
+
       const $ = (id) => document.getElementById(id);
+
+      // --- Lightweight IndexedDB Cache for Instant Re-open & Instant Thumbnails ---
+      function openCacheDb() {
+        return new Promise((resolve, reject) => {
+          if (typeof indexedDB === 'undefined') return reject(new Error('no idb'));
+          const req = indexedDB.open(CACHE_DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+            if (!db.objectStoreNames.contains('shards')) db.createObjectStore('shards');
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function idbGet(storeName, key) {
+        try {
+          const db = await openCacheDb();
+          return await new Promise((resolve) => {
+            const tx = db.transaction(storeName, 'readonly');
+            const req = tx.objectStore(storeName).get(key);
+            req.onsuccess = () => resolve(req.result ?? null);
+            req.onerror = () => resolve(null);
+          });
+        } catch {
+          return null;
+        }
+      }
+
+      async function idbPut(storeName, key, val) {
+        try {
+          const db = await openCacheDb();
+          await new Promise((resolve) => {
+            const tx = db.transaction(storeName, 'readwrite');
+            tx.objectStore(storeName).put(val, key);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+          });
+        } catch {}
+      }
 
       function b64ToBytes(b64) {
         const bin = atob(b64);
@@ -499,23 +811,18 @@
         return bytes;
       }
 
+      function bytesToB64(bytes) {
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin);
+      }
+
       async function deriveAesKey(passcode, saltB64, iterations) {
         const enc = new TextEncoder();
         const salt = b64ToBytes(saltB64);
-        const keyMaterial = await crypto.subtle.importKey(
-          'raw',
-          enc.encode(passcode),
-          'PBKDF2',
-          false,
-          ['deriveKey']
-        );
+        const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(passcode), 'PBKDF2', false, ['deriveKey']);
         return crypto.subtle.deriveKey(
-          {
-            name: 'PBKDF2',
-            salt,
-            iterations: iterations || 120000,
-            hash: 'SHA-256',
-          },
+          { name: 'PBKDF2', salt, iterations: iterations || 120000, hash: 'SHA-256' },
           keyMaterial,
           { name: 'AES-GCM', length: 256 },
           false,
@@ -532,58 +839,196 @@
         return JSON.parse(new TextDecoder().decode(plainBuf));
       }
 
-      async function fetchEncryptedIndex() {
-        if (encryptedIndexCache) return encryptedIndexCache;
-        let res = await fetch('./gallery-index.enc.json?t=' + Date.now(), { cache: 'no-store' });
-        if (!res.ok) {
-          res = await fetch('./gallery.enc.json?t=' + Date.now(), { cache: 'no-store' });
+      function startBackgroundPrefetch() {
+        if (!prefetchedAuthPromise) {
+          prefetchedAuthPromise = fetch('./auth.enc.json', { cache: 'no-cache' })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
         }
-        if (!res.ok) throw new Error('尚未同步图库数据（HTTP ' + res.status + '）');
-        encryptedIndexCache = await res.json();
-        return encryptedIndexCache;
+        if (!prefetchedIndexPromise) {
+          prefetchedIndexPromise = fetch('./gallery-index.enc.json', { cache: 'no-cache' })
+            .then((r) => (r.ok ? r.json() : fetch('./gallery.enc.json', { cache: 'no-cache' }).then((r2) => (r2.ok ? r2.json() : null))))
+            .catch(() => null);
+        }
+        if (!prefetchedConfigPromise) {
+          prefetchedConfigPromise = fetch('./firebase-web-config.json', { cache: 'no-cache' })
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+        }
+      }
+
+      async function loadFirebaseWebConfig() {
+        if (firebaseWebConfig) return firebaseWebConfig;
+        if (prefetchedConfigPromise) {
+          firebaseWebConfig = await prefetchedConfigPromise;
+          if (firebaseWebConfig) return firebaseWebConfig;
+        }
+        try {
+          const res = await fetch('./firebase-web-config.json', { cache: 'no-cache' });
+          if (res.ok) firebaseWebConfig = await res.json();
+        } catch {}
+        return firebaseWebConfig;
       }
 
       function getThumbUrl(p) {
         return p.thumbnailDataUrl || thumbCache.get(p.id) || '';
       }
 
+      function applyShardMapToDom(shardMap) {
+        for (const [id, dataUrl] of Object.entries(shardMap || {})) {
+          thumbCache.set(id, dataUrl);
+          document.querySelectorAll(`img[data-pid="${CSS.escape(id)}"]`).forEach((imgEl) => {
+            imgEl.src = dataUrl;
+            imgEl.style.opacity = '1';
+            const wrap = imgEl.closest('.photo-thumb-wrap');
+            if (wrap) wrap.classList.add('loaded');
+          });
+        }
+      }
+
+      // Concurrency-limited shard loader with IndexedDB persistence (zero re-download on repeat visits!)
       async function ensureShardsLoaded(photosToLoad) {
         if (!isShardedGallery || !activeCryptoKey) return;
-        const needed = new Set();
+        const orderedShards = [];
+        const seen = new Set();
         for (const p of photosToLoad) {
-          if (typeof p.s === 'number' && !loadedShards.has(p.s) && !loadingShards.has(p.s)) {
-            needed.add(p.s);
+          if (typeof p.s === 'number' && !loadedShards.has(p.s) && !loadingShards.has(p.s) && !seen.has(p.s)) {
+            seen.add(p.s);
+            orderedShards.push(p.s);
           }
         }
-        if (needed.size === 0) return;
+        if (orderedShards.length === 0) return;
 
-        await Promise.all(
-          Array.from(needed).map(async (shardIdx) => {
+        // First hydrate any locally cached shards from IndexedDB instantaneously
+        const remoteNeeded = [];
+        for (const shardIdx of orderedShards) {
+          const cached = await idbGet('shards', `shard_${shardIdx}`);
+          if (cached && cached.map && (!currentPublishedAt || cached.publishedAt === currentPublishedAt || shardIdx < cached.maxKnownShard)) {
+            applyShardMapToDom(cached.map);
+            loadedShards.add(shardIdx);
+          } else {
+            remoteNeeded.push(shardIdx);
+          }
+        }
+        if (remoteNeeded.length === 0) return;
+
+        // Limit concurrent network shard fetches to 2 so first-screen shard finishes ASAP
+        let cursor = 0;
+        const maxShardInGallery = allPhotos.reduce((m, p) => (typeof p.s === 'number' && p.s > m ? p.s : m), 0);
+        const worker = async () => {
+          while (cursor < remoteNeeded.length) {
+            const shardIdx = remoteNeeded[cursor++];
+            if (loadedShards.has(shardIdx) || loadingShards.has(shardIdx)) continue;
             loadingShards.add(shardIdx);
             try {
-              const res = await fetch(`./thumbs-${shardIdx}.enc.json?t=${Date.now()}`, { cache: 'no-store' });
-              if (!res.ok) return;
+              // Historical shards are immutable -> allow browser HTTP cache; latest shard uses no-cache
+              const cacheMode = shardIdx < maxShardInGallery ? 'default' : 'no-cache';
+              const res = await fetch(`./thumbs-${shardIdx}.enc.json`, { cache: cacheMode });
+              if (!res.ok) continue;
               const encShard = await res.json();
               const shardMap = await decryptWithKey(activeCryptoKey, encShard.iv, encShard.ciphertext);
-              for (const [id, dataUrl] of Object.entries(shardMap || {})) {
-                thumbCache.set(id, dataUrl);
-                document.querySelectorAll(`img[data-pid="${CSS.escape(id)}"]`).forEach((imgEl) => {
-                  imgEl.src = dataUrl;
-                  imgEl.style.opacity = '1';
-                });
-              }
+              applyShardMapToDom(shardMap);
               loadedShards.add(shardIdx);
+              void idbPut('shards', `shard_${shardIdx}`, {
+                publishedAt: currentPublishedAt,
+                maxKnownShard: maxShardInGallery,
+                map: shardMap,
+              });
             } catch {
               // Non-fatal shard load error
             } finally {
               loadingShards.delete(shardIdx);
             }
-          })
-        );
+          }
+        };
+        await Promise.all([worker(), worker()]);
+      }
+
+      // --- Normalization & Search Alias Helpers ---
+      function normalizeFamily(rawFamily, model, icao) {
+        const check = `${icao || ''} ${model || ''} ${rawFamily || ''}`.toUpperCase();
+        if (/(?:^|[^A-Z0-9])A-?380(?![0-9])|A388/.test(check)) return 'Airbus A380';
+        if (/(?:^|[^A-Z0-9])A-?350(?![0-9])|A35[9K]/.test(check)) return 'Airbus A350';
+        if (/(?:^|[^A-Z0-9])A-?340(?![0-9])|A34[2356]/.test(check)) return 'Airbus A340';
+        if (/(?:^|[^A-Z0-9])A-?330(?![0-9])|A33[23789]/.test(check)) return 'Airbus A330';
+        if (/(?:^|[^A-Z0-9])A-?3(?:18|19|20|21)(?![0-9])|A(?:19|20|21)N/.test(check)) return 'Airbus A320';
+        if (/(?:^|[^A-Z0-9])A-?310(?![0-9])/.test(check)) return 'Airbus A310';
+        if (/(?:^|[^A-Z0-9])A-?300(?![0-9])|A30[6B]/.test(check)) return 'Airbus A300';
+        if (/(?:^|[^A-Z0-9])A-?220(?![0-9])|BCS[13]/.test(check)) return 'Airbus A220';
+        if (/(?:^|[^A-Z0-9])(?:B-?)?747(?![0-9])|B74[12348RS]/.test(check)) return 'Boeing 747';
+        if (/(?:^|[^A-Z0-9])(?:B-?)?787(?![0-9])|B78[89X]|DREAMLINER/.test(check)) return 'Boeing 787';
+        if (/(?:^|[^A-Z0-9])(?:B-?)?777(?![0-9])|B77[2389LW]/.test(check)) return 'Boeing 777';
+        if (/(?:^|[^A-Z0-9])(?:B-?)?767(?![0-9])|B76[234]/.test(check)) return 'Boeing 767';
+        if (/(?:^|[^A-Z0-9])(?:B-?)?757(?![0-9])|B75[23]/.test(check)) return 'Boeing 757';
+        if (/(?:^|[^A-Z0-9])(?:B-?)?737(?![0-9])|B73[1-9]|B3[789X]M/.test(check)) return 'Boeing 737';
+        if (/(?:^|[^A-Z0-9])C-?919(?![0-9])/.test(check)) return 'COMAC C919';
+        if (/(?:^|[^A-Z0-9])C-?909(?![0-9])|ARJ-?21|AJ27/.test(check)) return 'COMAC C909';
+        if (/(?:^|[^A-Z0-9])E-?1(?:70|75|90|95)(?![0-9])|E29[05]|ERJ|EMBRAER/.test(check)) return 'Embraer E-Jet';
+        if (/CRJ/.test(check)) return 'Bombardier CRJ';
+        if (/ATR|AT4[356]|AT7[256]/.test(check)) return 'ATR';
+        if (/AN-?124|A124/.test(check)) return 'Antonov An-124';
+        if (/IL-?76/.test(check)) return 'Ilyushin Il-76';
+        if (/MD-?11/.test(check)) return 'MD-11';
+        if (/GULFSTREAM|GLF[2-7]/.test(check)) return 'Gulfstream';
+        const clean = String(rawFamily || '').trim();
+        if (!clean || /^(?:未分类|未知|unknown|n\/a)$/i.test(clean)) return '未分类';
+        return clean;
+      }
+
+      function inferManufacturer(family, model, rawMfg) {
+        const c = `${family || ''} ${model || ''} ${rawMfg || ''}`.toUpperCase();
+        if (/AIRBUS|空客/.test(c)) return 'Airbus';
+        if (/BOEING|波音/.test(c)) return 'Boeing';
+        if (/COMAC|商飞|C919|C909|ARJ/.test(c)) return 'COMAC';
+        if (/EMBRAER|巴航/.test(c)) return 'Embraer';
+        if (/BOMBARDIER|庞巴迪|CRJ/.test(c)) return 'Bombardier';
+        if (/ATR|DASH\s*8|MA60/.test(c)) return 'ATR / 涡桨';
+        return '其他厂商';
+      }
+
+      function inferBodyCategory(family, model, icao, airline) {
+        const c = `${family || ''} ${model || ''} ${icao || ''}`.toUpperCase();
+        if (/\b(?:BCF|BDSF|PCF|ERF|SF|FREIGHTER|CARGO)\b|777F|747-?8F|747-?400F|767-?300F|MD-?11F|IL-?76|AN-?124/.test(c) || /货航|货运|CARGO|FREIGHT|UPS|FEDEX|DHL|顺丰|圆通|邮政/.test(String(airline || '').toUpperCase())) {
+          return '货机';
+        }
+        if (/GULFSTREAM|GLOBAL|CHALLENGER|CITATION|FALCON/.test(c)) return '公务机 / 通航';
+        if (/A380|A350|A340|A330|A310|A300|747|787|777|767|MD-?11|DC-?10|IL-?96/.test(c)) return '宽体客机';
+        if (/C909|ARJ|EMBRAER|CRJ|ATR|DASH\s*8|MA60|SUPERJET|FOKKER/.test(c)) return '支线客机';
+        return '窄体客机';
+      }
+
+      function collectAliasText(text, rules) {
+        let out = '';
+        for (const [re, alias] of rules) {
+          if (re.test(text)) out += ' ' + alias;
+        }
+        return out;
       }
 
       function normalizeSearch(s) {
-        return String(s || '').toLowerCase().replace(/[-\s]/g, '');
+        return String(s || '').toLowerCase().replace(/[-\s_./()（）]+/g, '');
+      }
+
+      function buildPhotoSearchIndex(p) {
+        const airline = p.airline || '';
+        const fam = normalizeFamily(p.aircraftFamily, p.aircraftModel, p.icaoTypeCode);
+        const airlineAlias = collectAliasText(airline, AIRLINE_SEARCH_ALIASES);
+        const familyAlias = collectAliasText(`${fam} ${p.aircraftModel || ''}`, FAMILY_SEARCH_ALIASES);
+        p._normFamily = fam;
+        p._searchHay = normalizeSearch(
+          [
+            p.registration,
+            airline,
+            airlineAlias,
+            p.aircraftModel,
+            fam,
+            familyAlias,
+            p.icaoTypeCode,
+            p.manufacturer,
+            p.fileName,
+            p.capturedDate,
+          ].join(' ')
+        );
       }
 
       function escapeHtml(s) {
@@ -594,29 +1039,112 @@
           .replace(/"/g, '&quot;');
       }
 
+      function rebuildFilterDropdowns() {
+        const prevAirline = $('airlineFilter').value;
+        const prevFamily = $('familyFilter').value;
+
+        // Airlines sorted descending by count
+        const airlineCounts = new Map();
+        const familyInfo = new Map();
+        const dateCounts = new Map();
+
+        for (const p of allPhotos) {
+          buildPhotoSearchIndex(p);
+          const al = p.airline && p.airline !== '未知航司' ? p.airline : '';
+          if (al) airlineCounts.set(al, (airlineCounts.get(al) || 0) + 1);
+
+          const fam = p._normFamily;
+          if (fam && fam !== '未分类') {
+            let entry = familyInfo.get(fam);
+            if (!entry) {
+              entry = { photoCount: 0, regs: new Set() };
+              familyInfo.set(fam, entry);
+            }
+            entry.photoCount += 1;
+            const rk = p.registration && p.registration !== '未识别' ? p.registration.replace(/[-\s]/g, '').toUpperCase() : `__p_${p.id}`;
+            entry.regs.add(rk);
+          }
+
+          const d = p.capturedDate || '未知日期';
+          dateCounts.set(d, (dateCounts.get(d) || 0) + 1);
+        }
+
+        const sortedAirlines = Array.from(airlineCounts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+        $('airlineFilter').innerHTML =
+          `<option value="">全部航司 (${sortedAirlines.length})</option>` +
+          sortedAirlines.map(([a, c]) => `<option value="${escapeHtml(a)}">${escapeHtml(a)} (${c})</option>`).join('');
+        if (prevAirline && airlineCounts.has(prevAirline)) $('airlineFilter').value = prevAirline;
+
+        // Families: collapse single-digit (<10 aircraft) into 其他机族 (still individually searchable via searchInput!)
+        const allFams = Array.from(familyInfo.entries())
+          .map(([family, info]) => ({ family, photoCount: info.photoCount, aircraftCount: info.regs.size }))
+          .sort((a, b) => b.aircraftCount - a.aircraftCount || b.photoCount - a.photoCount);
+        const major = allFams.filter((f) => f.aircraftCount >= RARE_FAMILY_MIN_AIRCRAFT);
+        const rare = allFams.filter((f) => f.aircraftCount < RARE_FAMILY_MIN_AIRCRAFT);
+        const shouldCollapse = major.length > 0 && rare.length >= 2;
+        rareFamilySet = new Set(shouldCollapse ? rare.map((r) => r.family) : []);
+
+        const shownFams = shouldCollapse ? major : allFams;
+        let famHtml = `<option value="">全部机族</option>` +
+          shownFams.map((f) => `<option value="${escapeHtml(f.family)}">${escapeHtml(f.family)} (${f.photoCount})</option>`).join('');
+        if (shouldCollapse) {
+          const rarePhotos = rare.reduce((s, r) => s + r.photoCount, 0);
+          famHtml += `<option value="${OTHER_FAMILY_VALUE}">其他机族 (${rare.length}种 · ${rarePhotos})</option>`;
+        }
+        $('familyFilter').innerHTML = famHtml;
+        if (prevFamily) $('familyFilter').value = prevFamily;
+
+        // Timeline date dropdown
+        const sortedDays = Array.from(dateCounts.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+        $('timelineDateSelect').innerHTML =
+          `<option value="">全部拍摄日 (${sortedDays.length} 天)</option>` +
+          sortedDays.map(([d, c]) => `<option value="${escapeHtml(d)}">${escapeHtml(d)} (${c} 张)</option>`).join('');
+        if (timelineSelectedDate && dateCounts.has(timelineSelectedDate)) {
+          $('timelineDateSelect').value = timelineSelectedDate;
+        }
+      }
+
       function applyFilters() {
-        const q = normalizeSearch($('searchInput').value);
+        const rawQ = $('searchInput').value.trim();
+        const tokens = rawQ
+          .split(/\s+/)
+          .map((t) => normalizeSearch(t))
+          .filter(Boolean);
         const airline = $('airlineFilter').value;
+        const family = $('familyFilter').value;
+
+        $('clearFilterBtn').classList.toggle('hidden', !rawQ && !airline && !family);
+
         filteredPhotos = allPhotos.filter((p) => {
-          if (airline && (p.airline || '未知航司') !== airline) return false;
-          if (!q) return true;
-          const hay = normalizeSearch(
-            [p.registration, p.airline, p.aircraftModel, p.aircraftFamily, p.fileName, p.capturedDate].join(' ')
-          );
-          return hay.includes(q);
+          if (airline && (p.airline || '') !== airline) return false;
+          if (family) {
+            const nf = p._normFamily || normalizeFamily(p.aircraftFamily, p.aircraftModel, p.icaoTypeCode);
+            if (family === OTHER_FAMILY_VALUE) {
+              if (!rareFamilySet.has(nf)) return false;
+            } else if (nf !== family) {
+              return false;
+            }
+          }
+          if (tokens.length > 0) {
+            const hay = p._searchHay || '';
+            for (const tok of tokens) {
+              if (!hay.includes(tok)) return false;
+            }
+          }
+          return true;
         });
-        visibleLimit = 60;
+        visibleLimit = 24;
         renderCurrentView();
       }
 
       function renderPhotoCard(p, idx) {
         const thumb = getThumbUrl(p);
         const reg = p.registration && p.registration !== '未识别' ? p.registration : '未识别';
-        const sub = [p.airline || '未知航司', p.aircraftModel || p.aircraftFamily || ''].filter(Boolean).join(' · ');
+        const sub = [p.airline || '未知航司', p.aircraftModel || p._normFamily || ''].filter(Boolean).join(' · ');
         return `
           <article class="photo-card" data-idx="${idx}">
-            <div class="photo-thumb-wrap">
-              <img class="photo-thumb" data-pid="${escapeHtml(p.id)}" loading="lazy" ${thumb ? `src="${thumb}"` : 'style="opacity:0;transition:opacity .2s"'} alt="${escapeHtml(reg)}" />
+            <div class="photo-thumb-wrap ${thumb ? 'loaded' : ''}">
+              <img class="photo-thumb" data-pid="${escapeHtml(p.id)}" loading="lazy" ${thumb ? `src="${thumb}"` : 'style="opacity:0"'} alt="${escapeHtml(reg)}" />
             </div>
             <div class="photo-info">
               <div class="reg">${escapeHtml(reg)}</div>
@@ -628,28 +1156,49 @@
       }
 
       function renderGallery() {
+        if (filteredPhotos.length === 0) {
+          $('photoGrid').innerHTML = '';
+          $('loadMoreBtn').classList.add('hidden');
+          $('countInfo').textContent = '0 条匹配记录（可尝试更换关键词或点「重置」）';
+          return;
+        }
         const slice = filteredPhotos.slice(0, visibleLimit);
         $('photoGrid').innerHTML = slice.map((p, idx) => renderPhotoCard(p, idx)).join('');
         $('loadMoreBtn').classList.toggle('hidden', filteredPhotos.length <= visibleLimit);
+        $('loadMoreBtn').textContent = `加载更多照片（已显示 ${slice.length} / ${filteredPhotos.length} 张）`;
         $('countInfo').textContent = `显示 ${slice.length} / ${filteredPhotos.length} 张`;
         void ensureShardsLoaded(slice);
       }
 
       function renderTimeline() {
+        const baseList = timelineSelectedDate
+          ? allPhotos.filter((p) => (p.capturedDate || '未知日期') === timelineSelectedDate)
+          : allPhotos;
+
         const groups = new Map();
-        for (let i = 0; i < filteredPhotos.length; i++) {
-          const p = filteredPhotos[i];
+        for (let i = 0; i < baseList.length; i++) {
+          const p = baseList[i];
           const day = p.capturedDate || '未知日期';
           if (!groups.has(day)) groups.set(day, []);
-          groups.get(day).push({ p, idx: i });
+          groups.get(day).push(p);
         }
         const days = Array.from(groups.keys()).sort((a, b) => b.localeCompare(a));
+
+        if (days.length === 0) {
+          $('timelineView').innerHTML = `<div class="empty-box">${escapeHtml(timelineSelectedDate || '所选日期')} 暂无拍摄记录</div>`;
+          $('countInfo').textContent = '当日 0 张照片';
+          return;
+        }
+
+        // Map filteredPhotos to baseList for modal click lookup
+        filteredPhotos = baseList;
+        const idxById = new Map(baseList.map((p, i) => [p.id, i]));
         const visibleItems = [];
-        $('timelineView').innerHTML = days
-          .slice(0, 40)
+        const shownDays = timelineSelectedDate ? days : days.slice(0, 15);
+        $('timelineView').innerHTML = shownDays
           .map((day) => {
-            const list = groups.get(day).slice(0, 24);
-            list.forEach((x) => visibleItems.push(x.p));
+            const list = timelineSelectedDate ? groups.get(day) : groups.get(day).slice(0, 18);
+            list.forEach((p) => visibleItems.push(p));
             return `
               <div class="day-group">
                 <div class="day-title">
@@ -657,85 +1206,209 @@
                   <span style="color:#71717a;font-weight:500">${groups.get(day).length} 张</span>
                 </div>
                 <div class="grid">
-                  ${list.map((x) => renderPhotoCard(x.p, x.idx)).join('')}
+                  ${list.map((p) => renderPhotoCard(p, idxById.get(p.id))).join('')}
                 </div>
               </div>
             `;
           })
           .join('');
-        $('countInfo').textContent = `共 ${days.length} 个拍摄日 · ${filteredPhotos.length} 张`;
-        void ensureShardsLoaded(visibleItems);
+        $('countInfo').textContent = timelineSelectedDate
+          ? `${timelineSelectedDate} · 共 ${baseList.length} 张`
+          : `共 ${days.length} 个拍摄日 · ${allPhotos.length} 张`;
+        void ensureShardsLoaded(visibleItems.slice(0, 36));
+      }
+
+      function renderBarListHtml(rows, total, color) {
+        const max = rows.reduce((m, r) => Math.max(m, r.count), 1);
+        return rows
+          .map((r) => {
+            const pct = Math.max(3, Math.round((r.count / max) * 100));
+            const share = total > 0 ? ((r.count / total) * 100).toFixed(1).replace(/\.0$/, '') : '0';
+            return `
+              <div class="bar-item">
+                <div class="bar-top">
+                  <span class="bar-label">${escapeHtml(r.label)}</span>
+                  <span class="bar-val"><strong>${r.count} 架</strong> (${share}%)</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color}"></div></div>
+              </div>
+            `;
+          })
+          .join('');
       }
 
       function renderStats() {
-        const uniqueMap = new Map();
+        const groups = new Map();
         for (const p of allPhotos) {
-          if (p.registration && p.registration !== '未识别') {
-            if (!uniqueMap.has(p.registration)) uniqueMap.set(p.registration, p);
+          const rk = (p.registration || '').trim().toUpperCase().replace(/[—–－\s]+/g, '');
+          if (!rk || rk === '未识别' || rk === 'UNKNOWN') continue;
+          const arr = groups.get(rk) || [];
+          arr.push(p);
+          groups.set(rk, arr);
+        }
+
+        const uniqueFleet = [];
+        for (const [, records] of groups.entries()) {
+          const sorted = [...records].sort((a, b) => (a.capturedAt || a.capturedDate || '').localeCompare(b.capturedAt || b.capturedDate || ''));
+          const latest = sorted[sorted.length - 1];
+          const fam = latest._normFamily || normalizeFamily(latest.aircraftFamily, latest.aircraftModel, latest.icaoTypeCode);
+          const model = latest.aircraftModel || fam;
+          const airline = latest.airline || '未知航司';
+          uniqueFleet.push({
+            registration: latest.registration,
+            aircraftModel: model,
+            aircraftFamily: fam,
+            airline,
+            manufacturer: inferManufacturer(fam, model, latest.manufacturer),
+            bodyCategory: inferBodyCategory(fam, model, latest.icaoTypeCode, airline),
+            photoCount: records.length,
+            firstDate: sorted[0].capturedDate || '',
+            photo: latest,
+          });
+        }
+
+        const total = uniqueFleet.length;
+        const countBy = (fn, limit = 10) => {
+          const m = new Map();
+          for (const ac of uniqueFleet) {
+            const k = (fn(ac) || '').trim();
+            if (!k || k === '未知' || k === '未分类' || k === '未知航司' || k === '未知机型') continue;
+            m.set(k, (m.get(k) || 0) + 1);
           }
+          return Array.from(m.entries())
+            .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+            .slice(0, limit)
+            .map(([label, count]) => ({ label, count }));
+        };
+
+        const airlineRank = countBy((a) => a.airline, 10);
+        const familyRank = countBy((a) => a.aircraftFamily, 10);
+        const modelRank = countBy((a) => a.aircraftModel, 10);
+        const mfgRank = countBy((a) => a.manufacturer, 8);
+        const bodyRank = countBy((a) => a.bodyCategory, 6);
+        const widebodyCount = uniqueFleet.filter((a) => a.bodyCategory === '宽体客机').length;
+        const narrowbodyCount = uniqueFleet.filter((a) => a.bodyCategory === '窄体客机').length;
+
+        const monthMap = new Map();
+        for (const ac of uniqueFleet) {
+          const ym = (ac.firstDate || '').slice(0, 7);
+          if (/^\d{4}-\d{2}$/.test(ym)) monthMap.set(ym, (monthMap.get(ym) || 0) + 1);
         }
-        const uniqueFleet = Array.from(uniqueMap.values());
-        const airlineCounts = new Map();
-        const familyCounts = new Map();
-        for (const p of uniqueFleet) {
-          const al = p.airline || '未知航司';
-          airlineCounts.set(al, (airlineCounts.get(al) || 0) + 1);
-          const fam = p.aircraftFamily || '未分类';
-          familyCounts.set(fam, (familyCounts.get(fam) || 0) + 1);
-        }
-        const topAirlines = Array.from(airlineCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15);
-        const topFamilies = Array.from(familyCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 15);
+        const months = Array.from(monthMap.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-10);
+        const maxMonth = months.reduce((m, [, c]) => Math.max(m, c), 1);
+
+        const topSpotted = [...uniqueFleet]
+          .filter((a) => a.photoCount >= 2)
+          .sort((a, b) => b.photoCount - a.photoCount)
+          .slice(0, 5);
+
+        const mfgColors = { Airbus: '#2563eb', Boeing: '#0ea5e9', COMAC: '#d97706', Embraer: '#10b981', Bombardier: '#8b5cf6', 'ATR / 涡桨': '#ec4899', 其他厂商: '#94a3b8' };
 
         $('statsView').innerHTML = `
           <div class="kpi-grid">
             <div class="kpi-card">
-              <div class="kpi-label">已归档照片</div>
-              <div class="kpi-val">${allPhotos.length}</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">去重飞机架数</div>
-              <div class="kpi-val">${uniqueFleet.length}</div>
+              <div class="kpi-label">独立飞机总数</div>
+              <div class="kpi-val">${total}</div>
+              <div class="kpi-sub">${allPhotos.length} 张 · 均拍 ${total > 0 ? (allPhotos.length / total).toFixed(1) : '0'} 次</div>
             </div>
             <div class="kpi-card">
               <div class="kpi-label">涵盖航空公司</div>
-              <div class="kpi-val">${airlineCounts.size}</div>
+              <div class="kpi-val">${new Set(uniqueFleet.map((a) => a.airline).filter((x) => x !== '未知航司')).size}</div>
+              <div class="kpi-sub">${airlineRank[0] ? `最多：${escapeHtml(airlineRank[0].label)}` : '按唯一注册号'}</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">涵盖主流机族</div>
-              <div class="kpi-val">${familyCounts.size}</div>
+              <div class="kpi-label">具体细分机型</div>
+              <div class="kpi-val">${new Set(uniqueFleet.map((a) => a.aircraftModel).filter((x) => x !== '未知机型')).size}</div>
+              <div class="kpi-sub">涵盖 ${new Set(uniqueFleet.map((a) => a.aircraftFamily).filter((x) => x !== '未分类')).size} 个机族</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">宽体客机规模</div>
+              <div class="kpi-val">${widebodyCount}</div>
+              <div class="kpi-sub">占比 ${total > 0 ? Math.round((widebodyCount / total) * 100) : 0}% · 窄体 ${narrowbodyCount} 架</div>
             </div>
           </div>
+
           <div class="rank-card">
-            <h3 class="rank-title">航空公司分布（按唯一注册号）</h3>
-            ${topAirlines
-              .map(([k, v]) => `<div class="rank-row"><span>${escapeHtml(k)}</span><strong>${v} 架</strong></div>`)
-              .join('')}
+            <div class="rank-head"><h3 class="rank-title">制造商机队份额</h3><span class="rank-meta">共 ${total} 架</span></div>
+            <div class="stack-bar">
+              ${mfgRank.map((r) => `<div style="width:${Math.max(2, (r.count / Math.max(total, 1)) * 100)}%;background:${mfgColors[r.label] || '#94a3b8'}"></div>`).join('')}
+            </div>
+            <div class="legend-grid">
+              ${mfgRank.map((r) => `<div class="legend-item"><span class="legend-dot" style="background:${mfgColors[r.label] || '#94a3b8'}"></span><span>${escapeHtml(r.label)}</span><span style="margin-left:auto;color:#71717a;font-family:monospace">${r.count} (${total > 0 ? Math.round((r.count / total) * 100) : 0}%)</span></div>`).join('')}
+            </div>
           </div>
+
           <div class="rank-card">
-            <h3 class="rank-title">主流机族分布（按唯一注册号）</h3>
-            ${topFamilies
-              .map(([k, v]) => `<div class="rank-row"><span>${escapeHtml(k)}</span><strong>${v} 架</strong></div>`)
-              .join('')}
+            <div class="rank-head"><h3 class="rank-title">机体构型分类</h3><span class="rank-meta">按唯一注册号</span></div>
+            ${renderBarListHtml(bodyRank, total, '#0ea5e9')}
           </div>
+
+          <div class="rank-card">
+            <div class="rank-head"><h3 class="rank-title">航空公司分布 Top 10</h3><span class="rank-meta">按唯一注册号</span></div>
+            ${renderBarListHtml(airlineRank, total, '#2563eb')}
+          </div>
+
+          <div class="rank-card">
+            <div class="rank-head"><h3 class="rank-title">主流机族分布 Top 10</h3><span class="rank-meta">按唯一注册号</span></div>
+            ${renderBarListHtml(familyRank, total, '#2563eb')}
+          </div>
+
+          <div class="rank-card">
+            <div class="rank-head"><h3 class="rank-title">具体细分机型排行 Top 10</h3><span class="rank-meta">精确至子型号</span></div>
+            ${renderBarListHtml(modelRank, total, '#6366f1')}
+          </div>
+
+          ${months.length > 0 ? `
+          <div class="rank-card">
+            <div class="rank-head"><h3 class="rank-title">月度新机首拍趋势</h3><span class="rank-meta">近 ${months.length} 个活跃月</span></div>
+            <div class="month-chart">
+              ${months.map(([ym, c]) => `
+                <div class="month-col">
+                  <span class="month-lbl" style="color:#27272a">${c}</span>
+                  <div class="month-bar-wrap"><div class="month-bar" style="height:${Math.max(8, Math.round((c / maxMonth) * 100))}%"></div></div>
+                  <span class="month-lbl">${ym.slice(2)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>` : ''}
+
+          ${topSpotted.length > 0 ? `
+          <div class="rank-card">
+            <div class="rank-head"><h3 class="rank-title">高频拍摄「老熟人」Top 5</h3><span class="rank-meta">点击查看详情</span></div>
+            ${topSpotted.map((ac, i) => `
+              <div class="top-spot-row" data-top-reg="${escapeHtml(ac.registration)}">
+                <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                  <span style="color:#a1a1aa;font-family:monospace;margin-right:6px">${i + 1}.</span>
+                  <strong style="font-family:monospace;margin-right:6px">${escapeHtml(ac.registration)}</strong>
+                  <span style="color:#52525b">${escapeHtml(ac.aircraftModel)} · ${escapeHtml(ac.airline)}</span>
+                </div>
+                <strong style="color:#2563eb;font-family:monospace;flex-shrink:0">${ac.photoCount} 次</strong>
+              </div>
+            `).join('')}
+          </div>` : ''}
         `;
-        $('countInfo').textContent = `基于 ${allPhotos.length} 张归档照片统计`;
+
+        $('statsView').querySelectorAll('[data-top-reg]').forEach((el) => {
+          el.addEventListener('click', () => {
+            const reg = el.getAttribute('data-top-reg');
+            const found = uniqueFleet.find((a) => a.registration === reg);
+            if (found) openDetail(found.photo);
+          });
+        });
+
+        $('countInfo').textContent = `按唯一注册号去重 · 共 ${total} 架独立飞机`;
       }
 
       function renderCurrentView() {
         $('galleryView').classList.toggle('hidden', activeTab !== 'gallery');
         $('timelineView').classList.toggle('hidden', activeTab !== 'timeline');
         $('statsView').classList.toggle('hidden', activeTab !== 'stats');
-        $('filterRow').classList.toggle('hidden', activeTab === 'stats');
+        $('filterRow').classList.toggle('hidden', activeTab !== 'gallery');
+        $('timelineDateRow').classList.toggle('hidden', activeTab !== 'timeline');
 
         if (activeTab === 'gallery') renderGallery();
         else if (activeTab === 'timeline') renderTimeline();
         else renderStats();
-      }
-
-      function bytesToB64(bytes) {
-        let bin = '';
-        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-        return btoa(bin);
       }
 
       async function computeEditToken(rawDek) {
@@ -744,18 +1417,7 @@
         combined.set(prefix, 0);
         combined.set(rawDek, prefix.length);
         const hashBuf = await crypto.subtle.digest('SHA-256', combined);
-        return Array.from(new Uint8Array(hashBuf))
-          .map((b) => b.toString(16).padStart(2, '0'))
-          .join('');
-      }
-
-      async function loadFirebaseWebConfig() {
-        if (firebaseWebConfig) return firebaseWebConfig;
-        try {
-          const res = await fetch('./firebase-web-config.json?t=' + Date.now(), { cache: 'no-store' });
-          if (res.ok) firebaseWebConfig = await res.json();
-        } catch {}
-        return firebaseWebConfig;
+        return Array.from(new Uint8Array(hashBuf)).map((b) => b.toString(16).padStart(2, '0')).join('');
       }
 
       async function encryptPatchPayload(obj) {
@@ -763,44 +1425,109 @@
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const plainBytes = new TextEncoder().encode(JSON.stringify(obj));
         const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, activeCryptoKey, plainBytes);
-        return {
-          iv: bytesToB64(iv),
-          ciphertext: bytesToB64(new Uint8Array(cipherBuf)),
-        };
+        return { iv: bytesToB64(iv), ciphertext: bytesToB64(new Uint8Array(cipherBuf)) };
       }
 
-      async function syncRemoteMobileEditsOnLoad() {
+      // Instant registration lookup (first local 4,500+ library, then public ADSBdb API with 4s timeout)
+      async function lookupAircraftByRegOnMobile(reg) {
+        const cleanReg = String(reg || '').trim().toUpperCase().replace(/[—–－\s]+/g, '');
+        if (!cleanReg || cleanReg === '未识别') return null;
+
+        // 1. Check existing photos in current gallery first (0ms)
+        const existing = allPhotos.find(
+          (p) =>
+            p.id !== (currentDetailPhoto && currentDetailPhoto.id) &&
+            (p.registration || '').trim().toUpperCase().replace(/[—–－\s]+/g, '') === cleanReg &&
+            p.airline &&
+            p.airline !== '未知航司'
+        );
+        if (existing) {
+          return {
+            airline: existing.airline,
+            aircraftModel: existing.aircraftModel,
+            aircraftFamily: existing._normFamily || existing.aircraftFamily,
+            icaoTypeCode: existing.icaoTypeCode || '',
+            manufacturer: existing.manufacturer || '',
+            source: '图库同机档案',
+          };
+        }
+
+        // 2. Public ADSBdb online lookup (CORS-friendly, 4s timeout)
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+          const resp = await fetch(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(cleanReg)}`, {
+            signal: controller.signal,
+          });
+          if (!resp.ok) return null;
+          const json = await resp.json();
+          const ac = json && json.response && json.response.aircraft;
+          if (!ac) return null;
+          const model = [ac.manufacturer, ac.type].filter(Boolean).join(' ').trim();
+          const fam = normalizeFamily('', model, ac.icao_type);
+          return {
+            airline: (ac.registered_owner || '').trim(),
+            aircraftModel: model,
+            aircraftFamily: fam !== '未分类' ? fam : '',
+            icaoTypeCode: (ac.icao_type || '').trim().toUpperCase(),
+            manufacturer: (ac.manufacturer || '').trim(),
+            source: 'ADSBdb 在线民航库',
+          };
+        } catch {
+          return null;
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      async function syncRemoteMobileEditsOnLoad(silentUpdate = false) {
         const cfg = await loadFirebaseWebConfig();
-        if (!cfg || !cfg.projectId || !cfg.apiKey || !activeCryptoKey) return;
+        if (!cfg || !cfg.projectId || !cfg.apiKey || !activeCryptoKey) return false;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 6500);
         try {
           const url = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/mobile_edits?pageSize=300&key=${encodeURIComponent(cfg.apiKey)}`;
-          const res = await fetch(url, { cache: 'no-store' });
-          if (!res.ok) return;
+          const res = await fetch(url, { cache: 'no-store', signal: controller.signal });
+          if (!res.ok) return false;
           const json = await res.json();
           const docs = Array.isArray(json.documents) ? json.documents : [];
-          if (docs.length === 0) return;
+          if (docs.length === 0) return false;
+
           const byId = new Map(allPhotos.map((p) => [p.id, p]));
           const deletedIds = new Set();
+          let changed = false;
+
           for (const doc of docs) {
             const f = doc.fields || {};
-            const iv = f.iv?.stringValue;
-            const ct = f.ciphertext?.stringValue;
-            const pid = f.photoId?.stringValue;
+            const iv = f.iv && f.iv.stringValue;
+            const ct = f.ciphertext && f.ciphertext.stringValue;
+            const pid = f.photoId && f.photoId.stringValue;
             if (!iv || !ct || !pid || !byId.has(pid)) continue;
             try {
               const patch = await decryptWithKey(activeCryptoKey, iv, ct);
               if (patch.deleted) {
                 deletedIds.add(pid);
+                changed = true;
               } else {
                 const target = byId.get(pid);
-                if (typeof patch.registration === 'string') target.registration = patch.registration || '未识别';
-                if (typeof patch.airline === 'string' && patch.airline) target.airline = patch.airline;
-                if (typeof patch.aircraftModel === 'string' && patch.aircraftModel) target.aircraftModel = patch.aircraftModel;
-                if (typeof patch.aircraftFamily === 'string' && patch.aircraftFamily) target.aircraftFamily = patch.aircraftFamily;
+                if (typeof patch.registration === 'string' && patch.registration !== target.registration) {
+                  target.registration = patch.registration || '未识别';
+                  changed = true;
+                }
+                if (typeof patch.airline === 'string' && patch.airline && patch.airline !== target.airline) {
+                  target.airline = patch.airline;
+                  changed = true;
+                }
+                if (typeof patch.aircraftModel === 'string' && patch.aircraftModel && patch.aircraftModel !== target.aircraftModel) {
+                  target.aircraftModel = patch.aircraftModel;
+                  changed = true;
+                }
+                if (typeof patch.aircraftFamily === 'string' && patch.aircraftFamily && patch.aircraftFamily !== target.aircraftFamily) {
+                  target.aircraftFamily = patch.aircraftFamily;
+                  changed = true;
+                }
                 if (typeof patch.icaoTypeCode === 'string' && patch.icaoTypeCode) target.icaoTypeCode = patch.icaoTypeCode;
                 if (typeof patch.manufacturer === 'string' && patch.manufacturer) target.manufacturer = patch.manufacturer;
-                if (typeof patch.builtDate === 'string' && patch.builtDate) target.builtDate = patch.builtDate;
-                if (typeof patch.aircraftAgeText === 'string' && patch.aircraftAgeText) target.aircraftAgeText = patch.aircraftAgeText;
                 if (patch.enrichedByDesktop) target.enrichedByDesktop = true;
               }
             } catch {}
@@ -808,7 +1535,20 @@
           if (deletedIds.size > 0) {
             allPhotos = allPhotos.filter((p) => !deletedIds.has(p.id));
           }
-        } catch {}
+          if (changed && silentUpdate) {
+            rebuildFilterDropdowns();
+            applyFilters();
+            if (currentDetailPhoto && !$('detailModal').classList.contains('hidden')) {
+              const fresh = allPhotos.find((x) => x.id === currentDetailPhoto.id);
+              if (fresh) openDetail(fresh);
+            }
+          }
+          return changed;
+        } catch {
+          return false;
+        } finally {
+          clearTimeout(timer);
+        }
       }
 
       function openDetail(p) {
@@ -819,7 +1559,7 @@
         $('editReg').value = p.registration && p.registration !== '未识别' ? p.registration : '';
         $('editAirline').value = p.airline || '';
         $('editModel').value = p.aircraftModel || '';
-        $('editFamily').value = p.aircraftFamily || '';
+        $('editFamily').value = p._normFamily || p.aircraftFamily || '';
         $('editMarkDelete').checked = false;
 
         const currentThumb = getThumbUrl(p);
@@ -829,64 +1569,103 @@
             $('modalImg').src = getThumbUrl(p);
           });
         }
-        $('modalReg').textContent = (p.registration || '未识别') + (p.enrichedByDesktop ? ' ✓ 机队库已校准' : '');
-        $('modalSub').textContent = [p.airline || '未知航司', p.aircraftModel || p.aircraftFamily || ''].filter(Boolean).join(' · ');
+        $('modalReg').textContent = (p.registration || '未识别') + (p.enrichedByDesktop ? ' ✓ 已校准' : '');
+        $('modalSub').textContent = [p.airline || '未知航司', p.aircraftModel || p._normFamily || ''].filter(Boolean).join(' · ');
         const fields = [
           ['拍摄时间', p.capturedAt || p.capturedDate || '-'],
-          ['机型 / 机族', [p.aircraftModel, p.aircraftFamily].filter(Boolean).join(' / ') || '-'],
+          ['机型 / 机族', [p.aircraftModel, p._normFamily || p.aircraftFamily].filter(Boolean).join(' / ') || '-'],
           ['制造商 / ICAO', [p.manufacturer, p.icaoTypeCode].filter(Boolean).join(' / ') || '-'],
-          ['机龄 / 出厂', [p.aircraftAgeText, p.builtDate].filter(Boolean).join(' · ') || '-'],
           ['相机 / 镜头', [p.cameraModel, p.lensModel].filter(Boolean).join(' · ') || '-'],
           ['曝光参数', [p.focalLength, p.aperture, p.shutterSpeed, p.iso ? 'ISO ' + p.iso : ''].filter(Boolean).join(' · ') || '-'],
           ['原始文件', p.fileName || '-'],
           ['连拍优选', p.burstCount > 1 ? `共 ${p.burstCount} 张优选最清晰` : '单张'],
         ];
         $('modalDetails').innerHTML = fields
-          .map(
-            ([k, v]) =>
-              `<div class="detail-item"><div class="detail-k">${escapeHtml(k)}</div><div class="detail-v">${escapeHtml(v)}</div></div>`
-          )
+          .map(([k, v]) => `<div class="detail-item"><div class="detail-k">${escapeHtml(k)}</div><div class="detail-v">${escapeHtml(v)}</div></div>`)
           .join('');
         $('detailModal').classList.remove('hidden');
       }
 
+      function enterAppWithData(data) {
+        allPhotos = Array.isArray(data.photos) ? data.photos : [];
+        currentPublishedAt = data.publishedAt || '';
+        if (currentPublishedAt) {
+          const d = new Date(currentPublishedAt);
+          $('updatedInfo').textContent = '更新于 ' + d.toLocaleDateString('zh-CN');
+        }
+        rebuildFilterDropdowns();
+        $('lockScreen').classList.add('hidden');
+        $('appScreen').classList.remove('hidden');
+        applyFilters();
+      }
+
       async function unlockWithPasscode(passcode, silent = false) {
         $('unlockBtn').disabled = true;
-        $('unlockBtn').textContent = '正在解密图库索引...';
+        $('unlockBtn').textContent = '正在极速解密...';
         $('lockError').classList.add('hidden');
         try {
-          const bundle = await fetchEncryptedIndex();
-          let data;
+          startBackgroundPrefetch();
+
+          // 1. Fetch auth envelope + check local IndexedDB cached index in parallel
+          const [authObj, cachedIndex] = await Promise.all([
+            prefetchedAuthPromise,
+            idbGet('meta', 'decrypted_index_v2'),
+          ]);
+
+          let key = null;
+          let rawDekBytes = null;
+          if (authObj && authObj.salt && authObj.iv && authObj.wrappedDek) {
+            const kek = await deriveAesKey(passcode, authObj.salt, authObj.iterations);
+            const rawDekBuf = await crypto.subtle.decrypt(
+              { name: 'AES-GCM', iv: b64ToBytes(authObj.iv) },
+              kek,
+              b64ToBytes(authObj.wrappedDek)
+            );
+            rawDekBytes = new Uint8Array(rawDekBuf);
+            key = await crypto.subtle.importKey('raw', rawDekBuf, { name: 'AES-GCM' }, false, ['decrypt', 'encrypt']);
+          }
+
+          let bundle = null;
+          let data = null;
+
+          // 2. Fast path: if passcode validated via auth.enc.json AND local IndexedDB already has the decrypted index, open INSTANTLY (<0.4s)!
+          if (key && cachedIndex && cachedIndex.data && Array.isArray(cachedIndex.data.photos)) {
+            activeCryptoKey = key;
+            activeRawDekBytes = rawDekBytes;
+            activeEditToken = await computeEditToken(rawDekBytes);
+            isShardedGallery = Boolean(cachedIndex.sharded);
+            data = cachedIndex.data;
+            try { localStorage.setItem(PASS_STORAGE_KEY, passcode); } catch {}
+            enterAppWithData(data);
+
+            // Background refresh: check if remote index has a newer publishedAt + pull Firestore edits non-blockingly
+            void (async () => {
+              const remoteBundle = await prefetchedIndexPromise;
+              if (remoteBundle && remoteBundle.encrypted && remoteBundle.iv && remoteBundle.ciphertext) {
+                try {
+                  const remoteData = await decryptWithKey(activeCryptoKey, remoteBundle.iv, remoteBundle.ciphertext);
+                  if (remoteData && remoteData.publishedAt !== data.publishedAt) {
+                    isShardedGallery = Boolean(remoteBundle.sharded);
+                    await idbPut('meta', 'decrypted_index_v2', { sharded: isShardedGallery, data: remoteData });
+                    enterAppWithData(remoteData);
+                  }
+                } catch {}
+              }
+              await syncRemoteMobileEditsOnLoad(true);
+            })();
+            return;
+          }
+
+          // 3. First-time path: await prefetched index & decrypt
+          $('unlockBtn').textContent = '首次加载图库索引...';
+          bundle = await prefetchedIndexPromise;
+          if (!bundle) throw new Error('尚未同步图库数据，请先在电脑端发布');
+
           if (!bundle.encrypted && Array.isArray(bundle.photos)) {
             data = bundle;
             isShardedGallery = false;
             activeCryptoKey = null;
           } else {
-            // 优先使用信封密钥 auth.enc.json（支持秒改口令而无需重传图片分片）
-            let key = null;
-            let rawDekBytes = null;
-            try {
-              const authRes = await fetch('./auth.enc.json?t=' + Date.now(), { cache: 'no-store' });
-              if (authRes.ok) {
-                const authObj = await authRes.json();
-                const kek = await deriveAesKey(passcode, authObj.salt, authObj.iterations);
-                const rawDekBuf = await crypto.subtle.decrypt(
-                  { name: 'AES-GCM', iv: b64ToBytes(authObj.iv) },
-                  kek,
-                  b64ToBytes(authObj.wrappedDek)
-                );
-                rawDekBytes = new Uint8Array(rawDekBuf);
-                key = await crypto.subtle.importKey(
-                  'raw',
-                  rawDekBuf,
-                  { name: 'AES-GCM' },
-                  false,
-                  ['decrypt', 'encrypt']
-                );
-              }
-            } catch (authErr) {
-              if (authErr && authErr.name === 'OperationError') throw authErr;
-            }
             if (!key) {
               if (!bundle.salt) throw new DOMException('Invalid passcode', 'OperationError');
               const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(passcode), 'PBKDF2', false, ['deriveBits']);
@@ -903,28 +1682,14 @@
             activeEditToken = rawDekBytes ? await computeEditToken(rawDekBytes) : '';
             data = await decryptWithKey(activeCryptoKey, bundle.iv, bundle.ciphertext);
             isShardedGallery = Boolean(bundle.sharded);
+            void idbPut('meta', 'decrypted_index_v2', { sharded: isShardedGallery, data });
           }
-          thumbCache.clear();
-          loadedShards.clear();
-          loadingShards.clear();
-          allPhotos = Array.isArray(data.photos) ? data.photos : [];
-          await syncRemoteMobileEditsOnLoad();
-          if (data.publishedAt) {
-            const d = new Date(data.publishedAt);
-            $('updatedInfo').textContent = '更新于 ' + d.toLocaleDateString('zh-CN');
-          }
-          const airlines = Array.from(new Set(allPhotos.map((p) => p.airline || '未知航司'))).sort();
-          $('airlineFilter').innerHTML =
-            '<option value="">全部航司</option>' +
-            airlines.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
 
-          try {
-            localStorage.setItem(PASS_STORAGE_KEY, passcode);
-          } catch {}
+          try { localStorage.setItem(PASS_STORAGE_KEY, passcode); } catch {}
+          enterAppWithData(data);
 
-          $('lockScreen').classList.add('hidden');
-          $('appScreen').classList.remove('hidden');
-          applyFilters();
+          // Non-blocking remote edits sync so unlocking NEVER stalls on Firestore!
+          void syncRemoteMobileEditsOnLoad(true);
         } catch (err) {
           if (!silent) {
             $('lockError').textContent =
@@ -939,15 +1704,16 @@
         }
       }
 
+      // Start prefetching assets immediately while user types passcode
+      startBackgroundPrefetch();
+
       $('unlockForm').addEventListener('submit', (e) => {
         e.preventDefault();
         void unlockWithPasscode($('passcodeInput').value.trim(), false);
       });
 
       $('logoutBtn').addEventListener('click', () => {
-        try {
-          localStorage.removeItem(PASS_STORAGE_KEY);
-        } catch {}
+        try { localStorage.removeItem(PASS_STORAGE_KEY); } catch {}
         allPhotos = [];
         filteredPhotos = [];
         $('passcodeInput').value = '';
@@ -960,12 +1726,7 @@
         btn.disabled = true;
         btn.textContent = '同步中...';
         try {
-          await syncRemoteMobileEditsOnLoad();
-          applyFilters();
-          if (currentDetailPhoto && !$('detailModal').classList.contains('hidden')) {
-            const fresh = allPhotos.find((x) => x.id === currentDetailPhoto.id);
-            if (fresh) openDetail(fresh);
-          }
+          await syncRemoteMobileEditsOnLoad(true);
           btn.textContent = '已同步 ✓';
           setTimeout(() => { btn.textContent = '刷新校准'; }, 1800);
         } catch {
@@ -985,8 +1746,36 @@
 
       $('searchInput').addEventListener('input', applyFilters);
       $('airlineFilter').addEventListener('change', applyFilters);
+      $('familyFilter').addEventListener('change', applyFilters);
+      $('clearFilterBtn').addEventListener('click', () => {
+        $('searchInput').value = '';
+        $('airlineFilter').value = '';
+        $('familyFilter').value = '';
+        applyFilters();
+      });
+
+      $('timelineDateSelect').addEventListener('change', (e) => {
+        timelineSelectedDate = e.target.value;
+        $('timelineDateInput').value = /^\d{4}-\d{2}-\d{2}$/.test(timelineSelectedDate) ? timelineSelectedDate : '';
+        $('clearTimelineDateBtn').classList.toggle('hidden', !timelineSelectedDate);
+        renderTimeline();
+      });
+      $('timelineDateInput').addEventListener('change', (e) => {
+        timelineSelectedDate = e.target.value;
+        $('timelineDateSelect').value = timelineSelectedDate;
+        $('clearTimelineDateBtn').classList.toggle('hidden', !timelineSelectedDate);
+        renderTimeline();
+      });
+      $('clearTimelineDateBtn').addEventListener('click', () => {
+        timelineSelectedDate = '';
+        $('timelineDateSelect').value = '';
+        $('timelineDateInput').value = '';
+        $('clearTimelineDateBtn').classList.add('hidden');
+        renderTimeline();
+      });
+
       $('loadMoreBtn').addEventListener('click', () => {
-        visibleLimit += 60;
+        visibleLimit += 36;
         renderGallery();
       });
 
@@ -1021,18 +1810,58 @@
           return;
         }
         $('saveEditBtn').disabled = true;
-        $('saveEditBtn').textContent = '正在加密并同步云端...';
+        $('saveEditBtn').textContent = '正在查号并同步云端...';
         $('editStatus').classList.add('hidden');
         try {
+          const prevReg = (currentDetailPhoto.registration || '').trim().toUpperCase();
+          const newReg = $('editReg').value.trim().toUpperCase() || '未识别';
+          const regChanged = newReg !== prevReg && newReg !== '未识别';
+
+          let airlineVal = $('editAirline').value.trim();
+          let modelVal = $('editModel').value.trim();
+          let familyVal = $('editFamily').value.trim();
+          let icaoVal = currentDetailPhoto.icaoTypeCode || '';
+          let mfgVal = currentDetailPhoto.manufacturer || '';
+          let lookupSource = '';
+
+          // If user changed registration and left old airline/model unchanged, auto-lookup immediately!
+          const userUntouchedMeta =
+            airlineVal === (currentDetailPhoto.airline || '') &&
+            modelVal === (currentDetailPhoto.aircraftModel || '');
+          if (regChanged && (userUntouchedMeta || !airlineVal || !modelVal)) {
+            const looked = await lookupAircraftByRegOnMobile(newReg);
+            if (looked) {
+              if (looked.airline) airlineVal = looked.airline;
+              if (looked.aircraftModel) modelVal = looked.aircraftModel;
+              if (looked.aircraftFamily) familyVal = looked.aircraftFamily;
+              if (looked.icaoTypeCode) icaoVal = looked.icaoTypeCode;
+              if (looked.manufacturer) mfgVal = looked.manufacturer;
+              lookupSource = looked.source;
+            } else if (userUntouchedMeta) {
+              // Avoid locking stale wrong airline/model from old registration; let desktop 630k DB enrich it
+              airlineVal = '';
+              modelVal = '';
+              familyVal = '';
+            }
+          }
+
+          if (!familyVal && modelVal) {
+            const nf = normalizeFamily('', modelVal, icaoVal);
+            if (nf !== '未分类') familyVal = nf;
+          }
+
           const patch = {
             photoId: currentDetailPhoto.id,
-            registration: $('editReg').value.trim().toUpperCase() || '未识别',
-            airline: $('editAirline').value.trim(),
-            aircraftModel: $('editModel').value.trim(),
-            aircraftFamily: $('editFamily').value.trim(),
+            registration: newReg,
+            airline: airlineVal,
+            aircraftModel: modelVal,
+            aircraftFamily: familyVal,
+            icaoTypeCode: icaoVal,
+            manufacturer: mfgVal,
             deleted: $('editMarkDelete').checked,
             updatedAtMs: Date.now(),
           };
+
           const enc = await encryptPatchPayload(patch);
           const docUrl = `https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/mobile_edits/${encodeURIComponent(currentDetailPhoto.id)}?key=${encodeURIComponent(cfg.apiKey)}`;
           const res = await fetch(docUrl, {
@@ -1052,19 +1881,31 @@
             const errTxt = await res.text();
             throw new Error(`云端保存失败 (${res.status}): ${errTxt.slice(0, 120)}`);
           }
-          // 立刻更新本地视图
+
+          // Immediately update local in-memory state + IndexedDB cache + filters
           if (patch.deleted) {
             allPhotos = allPhotos.filter((x) => x.id !== currentDetailPhoto.id);
             $('detailModal').classList.add('hidden');
           } else {
             currentDetailPhoto.registration = patch.registration;
-            currentDetailPhoto.airline = patch.airline;
-            currentDetailPhoto.aircraftModel = patch.aircraftModel;
-            currentDetailPhoto.aircraftFamily = patch.aircraftFamily;
+            if (patch.airline) currentDetailPhoto.airline = patch.airline;
+            if (patch.aircraftModel) currentDetailPhoto.aircraftModel = patch.aircraftModel;
+            if (patch.aircraftFamily) currentDetailPhoto.aircraftFamily = patch.aircraftFamily;
+            if (patch.icaoTypeCode) currentDetailPhoto.icaoTypeCode = patch.icaoTypeCode;
+            if (patch.manufacturer) currentDetailPhoto.manufacturer = patch.manufacturer;
+            buildPhotoSearchIndex(currentDetailPhoto);
             openDetail(currentDetailPhoto);
           }
+          rebuildFilterDropdowns();
           applyFilters();
-          $('editStatus').textContent = '已加密保存至云端！回电脑点「拉取手机端修改」即可同步。';
+          void idbPut('meta', 'decrypted_index_v2', {
+            sharded: isShardedGallery,
+            data: { photos: allPhotos, publishedAt: currentPublishedAt },
+          });
+
+          $('editStatus').textContent = lookupSource
+            ? `已通过「${lookupSource}」即时更新并同步至云端！`
+            : '已加密保存至云端！电脑端后台将自动用 63 万+ 机队库校准同步。';
           $('editStatus').style.color = '#15803d';
           $('editStatus').classList.remove('hidden');
         } catch (err) {
@@ -1073,11 +1914,11 @@
           $('editStatus').classList.remove('hidden');
         } finally {
           $('saveEditBtn').disabled = false;
-          $('saveEditBtn').textContent = '保存修改并同步云端';
+          $('saveEditBtn').textContent = '保存修改并即时同步';
         }
       });
 
-      // 自动尝试使用手机本地记住的口令解锁
+      // Auto-unlock with saved passcode
       const savedPass = (() => {
         try { return localStorage.getItem(PASS_STORAGE_KEY) || ''; } catch { return ''; }
       })();

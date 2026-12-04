@@ -4358,6 +4358,25 @@ async function startServer() {
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Tailog] Server running on http://0.0.0.0:${PORT}`);
+
+    // Background auto-sync poller: automatically enriches new mobile registration edits via 630k+ FleetDB every 60s
+    let mobileAutoSyncBusy = false;
+    const runMobileAutoSync = async () => {
+      if (mobileAutoSyncBusy) return;
+      mobileAutoSyncBusy = true;
+      try {
+        await fetch(`http://127.0.0.1:${PORT}/api/mobile-gallery/pull-edits`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch {
+        // Silent background poll
+      } finally {
+        mobileAutoSyncBusy = false;
+      }
+    };
+    setTimeout(() => void runMobileAutoSync(), 12_000);
+    setInterval(() => void runMobileAutoSync(), 60_000).unref();
   });
   httpServer.requestTimeout = 180_000;
   httpServer.keepAliveTimeout = 65_000;
