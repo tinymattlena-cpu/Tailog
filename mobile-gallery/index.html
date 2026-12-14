@@ -513,7 +513,8 @@
   <body>
     <div id="lockScreen" class="lock-wrap">
       <div class="lock-card">
-        <div class="brand-row">
+        <div class="brand-row" style="justify-content:space-between">
+          <div style="display:flex;align-items:center;gap:12px">
           <div class="brand-tile">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M21.42 2.58a1.2 1.2 0 0 0-1.26-.28L2.64 9.52a1.15 1.15 0 0 0 .08 2.16l7.52 2.38 2.38 7.52a1.15 1.15 0 0 0 2.16.08l7.22-17.52a1.2 1.2 0 0 0-.58-1.56Z" fill="#1664D8" />
@@ -531,6 +532,12 @@
             </h1>
             <p class="lock-sub">AES-256 端到端加密 · 本地极速缓存</p>
           </div>
+          </div>
+          <select id="lockLangSelect" class="lock-btn" data-no-i18n="true" aria-label="Language" style="padding:4px 7px;font-size:11px">
+            <option value="zh-CN">简</option>
+            <option value="zh-TW">繁</option>
+            <option value="en">EN</option>
+          </select>
         </div>
         <form id="unlockForm">
           <input
@@ -560,7 +567,12 @@
             </span>
             <span class="badge" id="syncBadge">云端同步</span>
           </div>
-          <div style="display:flex;gap:6px">
+          <div style="display:flex;gap:6px;align-items:center">
+            <select id="mobileLangSelect" class="lock-btn" data-no-i18n="true" aria-label="Language" style="padding:4px 7px;font-size:11px">
+              <option value="zh-CN">简</option>
+              <option value="zh-TW">繁</option>
+              <option value="en">EN</option>
+            </select>
             <button id="refreshSyncBtn" type="button" class="lock-btn" style="color:#15803d;border-color:#bbf7d0;background:#f0fdf4">刷新校准</button>
             <button id="logoutBtn" type="button" class="lock-btn">锁定</button>
           </div>
@@ -1926,6 +1938,234 @@
         $('passcodeInput').value = savedPass;
         void unlockWithPasscode(savedPass, true);
       }
+
+      // --- Mobile Gallery i18n (zh-CN / zh-TW / en) ---
+      (function initMobileI18n() {
+        const LOCALE_KEY = 'tailog_locale';
+        const EN_MAP = {
+          '手机航拍图库': 'Mobile Spotting Gallery',
+          'AES-256 端到端加密 · 本地极速缓存': 'AES-256 E2E Encrypted · Local Fast Cache',
+          '请输入访问口令': 'Enter Passcode',
+          '解锁进入图库': 'Unlock Gallery',
+          '正在极速解密...': 'Decrypting...',
+          '访问口令不正确，请重试。': 'Incorrect passcode, please retry.',
+          '解密失败，请检查口令或稍后重试。': 'Decryption failed, check passcode or retry.',
+          '尚未同步图库数据，请先在电脑端发布': 'No gallery synced yet. Publish from desktop first.',
+          '云端同步': 'Cloud Sync',
+          '同步中...': 'Syncing...',
+          '已同步 ✓': 'Synced ✓',
+          '重试同步': 'Retry Sync',
+          '刷新校准': 'Refresh',
+          '锁定': 'Lock',
+          '图库归档': 'Gallery',
+          '日期时间轴': 'Timeline',
+          '机队统计': 'Fleet Stats',
+          '搜注册号 / 航司(东航/CA/ANA) / 机型(320/124)': 'Search reg / airline / model (320/787)',
+          '重置': 'Reset',
+          '全部航司': 'All Airlines',
+          '全部机族': 'All Families',
+          '全部拍摄日': 'All Dates',
+          '全部': 'All',
+          '按航司筛选': 'Filter by Airline',
+          '按机族筛选': 'Filter by Family',
+          '选择拍摄日期': 'Select Date',
+          '按日历选日': 'Pick Date',
+          '加载中...': 'Loading...',
+          '加载更多照片': 'Load More Photos',
+          '修改信息': 'Edit Info',
+          '收起编辑': 'Hide Editor',
+          '保存修改并即时同步': 'Save & Sync',
+          '正在查号并同步云端...': 'Looking up & syncing...',
+          '关闭': 'Close',
+          '点击查看详情': 'Tap for details',
+          '飞机注册号': 'Registration',
+          '航空公司': 'Airline',
+          '机型 / 机族': 'Model / Family',
+          '制造商 / ICAO': 'Maker / ICAO',
+          '拍摄时间': 'Captured At',
+          '相机 / 镜头': 'Camera / Lens',
+          '曝光参数': 'Exposure',
+          '原始文件': 'Original File',
+          '连拍优选': 'Burst Pick',
+          '单张': 'Single',
+          '未识别': 'Unidentified',
+          '未知航司': 'Unknown Airline',
+          '未知机型': 'Unknown Model',
+          '未知日期': 'Unknown Date',
+          '未分类': 'Uncategorized',
+          '独立飞机总数': 'Unique Aircraft',
+          '涵盖航空公司': 'Airlines',
+          '宽体客机规模': 'Widebody Fleet',
+          '具体细分机型': 'Subtypes',
+          '制造商机队份额': 'Manufacturer Share',
+          '机体构型分类': 'Aircraft Categories',
+          '航空公司分布 Top 10': 'Top 10 Airlines',
+          '主流机族分布 Top 10': 'Top 10 Families',
+          '具体细分机型排行 Top 10': 'Top 10 Subtypes',
+          '月度新机首拍趋势': 'Monthly New Aircraft',
+          '高频拍摄「老熟人」Top 5': 'Top 5 Most Spotted',
+          '宽体客机': 'Widebody',
+          '窄体客机': 'Narrowbody',
+          '货机': 'Freighter',
+          '支线客机': 'Regional Jet',
+          'ATR / 涡桨': 'ATR / Turboprop',
+          '公务机 / 通航': 'Business / GA',
+          '其他厂商': 'Other Makers',
+          '按唯一注册号': 'Unique Reg',
+          '精确至子型号': 'Exact Subtypes',
+          '标记为错误/废片（同步到电脑时自动删除）': 'Mark as trash (auto-deleted on desktop sync)',
+          '已加密保存至云端！电脑端后台将自动用 63 万+ 机队库校准同步。': 'Saved & encrypted! Desktop will auto-verify with 635k+ Fleet DB.',
+          '保存失败，请稍后重试': 'Save failed, please retry',
+          '✓ 已校准': '✓ Verified',
+          '当日 0 张照片': '0 photos on this day',
+          '0 条匹配记录（可尝试更换关键词或点「重置」）': '0 matching records (try another keyword or Reset)',
+        };
+        const EN_PATTERNS = [
+          [/^全部航司 \((\d+)\)$/, (_, n) => `All Airlines (${n})`],
+          [/^全部拍摄日 \((\d+) 天\)$/, (_, n) => `All Dates (${n} days)`],
+          [/^其他机族 \((\d+)种 · (\d+)\)$/, (_, n, p) => `Other Families (${n} · ${p})`],
+          [/^显示 (\d+) \/ (\d+) 张$/, (_, a, b) => `Showing ${a} / ${b}`],
+          [/^加载更多照片（已显示 (\d+) \/ (\d+) 张）$/, (_, a, b) => `Load More (${a} / ${b})`],
+          [/^共 (\d+) 个拍摄日 · (\d+) 张$/, (_, d, p) => `${d} days · ${p} photos`],
+          [/^按唯一注册号去重 · 共 (\d+) 架独立飞机$/, (_, n) => `Unique reg · ${n} aircraft`],
+          [/^共 (\d+) 张优选最清晰$/, (_, n) => `Best of ${n} burst`],
+          [/^(.+?) \((\d+) 张\)$/, (_, d, c) => `${d} (${c})`],
+          [/^(.+?) · 共 (\d+) 张$/, (_, d, c) => `${d} · ${c} photos`],
+          [/^更新于 (.+)$/, (_, t) => `Updated ${t}`],
+          [/^最多：(.+)$/, (_, a) => `Top: ${a}`],
+          [/^已通过「(.+?)」即时更新并同步至云端！$/, (_, s) => `Updated via ${s} & synced!`],
+        ];
+        const TW_PHRASES = [
+          ['手机', '手機'], ['图库', '圖庫'], ['归档', '歸檔'], ['时间轴', '時間軸'],
+          ['机队', '機隊'], ['统计', '統計'], ['刷新', '重新整理'], ['校准', '校準'],
+          ['锁定', '鎖定'], ['解锁', '解鎖'], ['口令', '密碼'], ['云端', '雲端'],
+          ['本地', '本機'], ['缓存', '快取'], ['注册号', '註冊編號'], ['机族', '機族'],
+          ['机型', '機型'], ['筛选', '篩選'], ['拍摄', '拍攝'], ['加载', '載入'],
+          ['保存', '儲存'], ['关闭', '關閉'], ['详情', '詳情'], ['宽体', '廣體'],
+          ['窄体', '窄體'], ['货机', '貨機'], ['支线', '支線'], ['公务机', '商務機'],
+          ['识别', '辨識'], ['连拍', '連拍'], ['优选', '優選'], ['镜头', '鏡頭'],
+          ['相机', '相機'], ['文件', '檔案'], ['删除', '刪除'], ['自动', '自動'],
+          ['电脑', '電腦'], ['同步', '同步'], ['请', '請'], ['张', '張'], ['条', '條'],
+          ['架', '架'], ['个', '個'], ['无', '無'], ['与', '與'], ['对', '對'],
+          ['错', '錯'], ['误', '誤'], ['废', '廢'], ['搜', '搜'], ['点', '點'],
+          ['击', '擊'], ['显', '顯'], ['隐', '隱'], ['仅', '僅'], ['总', '總'],
+          ['数', '數'], ['单', '單'], ['独', '獨'], ['涵盖', '涵蓋'], ['厂商', '廠商'],
+          ['份额', '份額'], ['构型', '構型'], ['趋势', '趨勢'], ['高频', '高頻'],
+        ];
+        function toTw(s) {
+          let r = s;
+          for (const [a, b] of TW_PHRASES) if (r.includes(a)) r = r.split(a).join(b);
+          return r;
+        }
+        function tr(text, locale) {
+          if (!text || locale === 'zh-CN' || !/[\u4e00-\u9fff]/.test(text)) return text;
+          if (locale === 'zh-TW') return toTw(text);
+          const trimmed = text.trim();
+          const lead = text.slice(0, text.indexOf(trimmed));
+          const trail = text.slice(text.indexOf(trimmed) + trimmed.length);
+          if (EN_MAP[trimmed]) return lead + EN_MAP[trimmed] + trail;
+          for (const [re, fn] of EN_PATTERNS) {
+            const m = trimmed.match(re);
+            if (m) return lead + fn(...m) + trail;
+          }
+          return text;
+        }
+        let currentLocale = (() => {
+          try {
+            const s = localStorage.getItem(LOCALE_KEY);
+            if (s === 'zh-CN' || s === 'zh-TW' || s === 'en') return s;
+          } catch {}
+          const n = (navigator.language || 'zh-CN').toLowerCase();
+          if (n.startsWith('zh-tw') || n.startsWith('zh-hk') || n.includes('hant')) return 'zh-TW';
+          return n.startsWith('zh') ? 'zh-CN' : 'en';
+        })();
+
+        const tOrig = new WeakMap();
+        const tApplied = new WeakMap();
+        const aOrig = new WeakMap();
+        const aApplied = new WeakMap();
+        const ATTRS = ['placeholder', 'title', 'aria-label'];
+
+        function skip(el) {
+          while (el) {
+            if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE' || el.getAttribute('data-no-i18n') === 'true') return true;
+            el = el.parentElement;
+          }
+          return false;
+        }
+        function applyText(node) {
+          if (skip(node.parentElement)) return;
+          const cur = node.nodeValue || '';
+          if (!cur.trim()) return;
+          let orig = tOrig.get(node);
+          const last = tApplied.get(node);
+          if (orig === undefined || (last !== undefined && cur !== last)) {
+            if (/[\u4e00-\u9fff]/.test(cur)) { orig = cur; tOrig.set(node, orig); }
+            else { tOrig.delete(node); tApplied.delete(node); return; }
+          }
+          const next = tr(orig, currentLocale);
+          tApplied.set(node, next);
+          if (cur !== next) node.nodeValue = next;
+        }
+        function applyAttrs(el) {
+          if (skip(el)) return;
+          let or = aOrig.get(el), ap = aApplied.get(el);
+          for (const attr of ATTRS) {
+            const cur = el.getAttribute(attr);
+            if (!cur) continue;
+            let orig = or && or[attr];
+            const last = ap && ap[attr];
+            if (orig === undefined || (last !== undefined && cur !== last)) {
+              if (/[\u4e00-\u9fff]/.test(cur)) {
+                if (!or) { or = {}; aOrig.set(el, or); }
+                orig = cur; or[attr] = orig;
+              } else continue;
+            }
+            const next = tr(orig, currentLocale);
+            if (!ap) { ap = {}; aApplied.set(el, ap); }
+            ap[attr] = next;
+            if (cur !== next) el.setAttribute(attr, next);
+          }
+        }
+        function walk(root) {
+          if (root.nodeType === 3) { applyText(root); return; }
+          if (root.nodeType !== 1 || skip(root)) return;
+          applyAttrs(root);
+          const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+          let n = w.nextNode();
+          while (n) {
+            if (n.nodeType === 3) applyText(n);
+            else if (n.nodeType === 1) applyAttrs(n);
+            n = w.nextNode();
+          }
+        }
+        function setMobileLocale(next) {
+          currentLocale = next;
+          try { localStorage.setItem(LOCALE_KEY, next); } catch {}
+          document.documentElement.lang = next;
+          document.title = next === 'en' ? 'Tailog · Mobile Gallery' : next === 'zh-TW' ? 'Tailog · 手機拍機圖庫' : 'Tailog · 手机航拍图库';
+          ['lockLangSelect', 'mobileLangSelect'].forEach((id) => {
+            const sel = document.getElementById(id);
+            if (sel && sel.value !== next) sel.value = next;
+          });
+          walk(document.body);
+        }
+        ['lockLangSelect', 'mobileLangSelect'].forEach((id) => {
+          const sel = document.getElementById(id);
+          if (sel) {
+            sel.value = currentLocale;
+            sel.addEventListener('change', (e) => setMobileLocale(e.target.value));
+          }
+        });
+        setMobileLocale(currentLocale);
+        new MutationObserver((muts) => {
+          for (const m of muts) {
+            if (m.type === 'characterData' && m.target.nodeType === 3) applyText(m.target);
+            else if (m.type === 'attributes' && m.target.nodeType === 1) applyAttrs(m.target);
+            else if (m.type === 'childList') m.addedNodes.forEach(walk);
+          }
+        }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ATTRS });
+      })();
     </script>
   </body>
 </html>

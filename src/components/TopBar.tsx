@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { LogOut, User as UserIcon } from 'lucide-react';
+import { Check, Globe, LogOut, User as UserIcon } from 'lucide-react';
 import type { ViewTab } from '../types/aviation';
+import { LOCALE_OPTIONS, useI18n } from '../i18n';
 
 interface TopBarProps {
   activeTab: ViewTab;
@@ -33,18 +34,25 @@ export function TopBar({
   signingIn,
 }: TopBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const langRef = useRef<HTMLDivElement | null>(null);
+  const { locale, setLocale, t } = useI18n();
+  const activeLocaleOption = LOCALE_OPTIONS.find((opt) => opt.id === locale) || LOCALE_OPTIONS[0];
 
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!menuOpen && !langMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
+      if (langRef.current && !langRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
     };
     window.addEventListener('mousedown', handleClickOutside);
     return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [menuOpen]);
+  }, [menuOpen, langMenuOpen]);
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E4E4E7]">
@@ -94,8 +102,50 @@ export function TopBar({
           })}
         </nav>
 
-        {/* Zone 3: Single primary action / account trigger */}
-        <div className="flex items-center shrink-0 relative" ref={menuRef}>
+        {/* Zone 3: Language switcher + primary action / account trigger */}
+        <div className="flex items-center gap-2.5 shrink-0">
+          {/* Language Switcher */}
+          <div className="relative" ref={langRef} data-no-i18n="true">
+            <button
+              type="button"
+              onClick={() => setLangMenuOpen((prev) => !prev)}
+              title={t('切换语言')}
+              aria-label={t('切换语言')}
+              aria-expanded={langMenuOpen}
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-[#52525B] hover:text-[#09090B] bg-[#FAFAFA] hover:bg-[#F4F4F5] border border-[#E4E4E7] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#71717A]" />
+              <span>{activeLocaleOption.shortLabel}</span>
+            </button>
+
+            {langMenuOpen && (
+              <div className="absolute right-0 top-11 w-36 bg-white border border-[#E4E4E7] rounded-xl shadow-lg p-1.5 z-50">
+                {LOCALE_OPTIONS.map((opt) => {
+                  const isCurrent = opt.id === locale;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setLocale(opt.id);
+                        setLangMenuOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-2.5 py-1.5 text-xs rounded-lg transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-blue-50 text-[#2563EB] font-semibold'
+                          : 'text-[#27272A] hover:bg-[#F4F4F5]'
+                      }`}
+                    >
+                      <span>{opt.label}</span>
+                      {isCurrent && <Check className="w-3.5 h-3.5 text-[#2563EB]" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center shrink-0 relative" ref={menuRef}>
           {!isFirebaseConfigured ? (
             <button
               type="button"
@@ -126,18 +176,21 @@ export function TopBar({
                     <UserIcon className="w-3.5 h-3.5" />
                   </span>
                 )}
-                <span className="text-sm font-medium text-[#09090B] max-w-[110px] truncate hidden sm:inline">
-                  {user.displayName || '云端账号'}
+                <span
+                  data-no-i18n="true"
+                  className="text-sm font-medium text-[#09090B] max-w-[110px] truncate hidden sm:inline"
+                >
+                  {user.displayName || t('云端账号')}
                 </span>
               </button>
 
               {menuOpen && (
                 <div className="absolute right-0 top-12 w-60 bg-white border border-[#E4E4E7] rounded-xl shadow-lg p-3 z-40">
                   <div className="px-2 py-1.5 border-b border-[#F4F4F5]">
-                    <p className="text-sm font-medium text-[#09090B] truncate">
-                      {user.displayName || '已登录用户'}
+                    <p data-no-i18n="true" className="text-sm font-medium text-[#09090B] truncate">
+                      {user.displayName || t('已登录用户')}
                     </p>
-                    <p className="text-xs text-[#71717A] truncate mt-0.5">{user.email}</p>
+                    <p data-no-i18n="true" className="text-xs text-[#71717A] truncate mt-0.5">{user.email}</p>
                     <p className="text-xs text-[#16A34A] mt-1">已连接历史云端归档记录</p>
                   </div>
                   <button
@@ -165,6 +218,7 @@ export function TopBar({
               {signingIn ? '正在登录...' : '登录恢复归档'}
             </button>
           )}
+          </div>
         </div>
       </div>
     </header>
